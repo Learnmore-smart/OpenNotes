@@ -36,7 +36,9 @@ namespace Caelum
             SettingsMenuItem.Header = LocalizationService.Get("Main.Settings");
             CheckForUpdatesMenuItem.Header = _isUpdateCheckInProgress
                 ? LocalizationService.Get("Main.CheckingForUpdates")
-                : LocalizationService.Get("Main.CheckForUpdates");
+                : _lastNotifiedUpdate == null
+                    ? LocalizationService.Get("Main.CheckForUpdates")
+                    : LocalizationService.Get("Main.UpdateAvailableTitle");
             AboutMenuItem.Header = LocalizationService.Get("Main.About");
             NewTabButton.ToolTip = LocalizationService.Get("Main.NewTabTooltip");
             RefreshOpenContentLocalization();

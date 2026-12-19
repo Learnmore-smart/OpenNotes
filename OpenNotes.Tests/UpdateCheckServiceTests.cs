@@ -1,5 +1,7 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using Caelum.Services;
 
@@ -8,6 +10,61 @@ namespace Caelum.Tests;
 [TestFixture]
 public sealed class UpdateCheckServiceTests
 {
+    private const string InstallerUrl =
+        "https://github.com/Learnmore-smart/OpenNotes/releases/download/v5.3.0/OpenNotes-Setup-5.3.0.exe";
+
+    [TestCase(InstallerUrl, true, true)]
+    [TestCase(InstallerUrl, false, false)]
+    [TestCase("https://github.com/another-project/releases/download/v5.3.0/OpenNotes-Setup-5.3.0.exe", true, false)]
+    [TestCase("https://github.com/Learnmore-smart/OpenNotes/releases/download/v5.2.0/OpenNotes-Setup-5.3.0.exe", true, false)]
+    public async Task CheckAsyncRequiresExpectedInstallerPathAndDigest(string uri, bool includeDigest, bool accepted)
+    {
+        string digest = includeDigest ? "sha256:" + new string('a', 64) : "";
+        using var client = new HttpClient(new StubHttpMessageHandler((_, _) =>
+            Task.FromResult(JsonResponse(ReleaseWithInstaller(uri, digest, 32)))));
+
+        var result = await new UpdateCheckService(client).CheckAsync(new Version(5, 2, 15));
+
+        Assert.That(result.IsUpdateAvailable, Is.True);
+        Assert.That(result.Installer != null, Is.EqualTo(accepted));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task DownloadInstallerChecksTheActualDownloadedDigest(bool matches)
+    {
+        byte[] payload = [42, 67, 5];
+        string digest = matches ? Convert.ToHexString(SHA256.HashData(payload)) : new string('0', 64);
+        using var client = new HttpClient(new StubHttpMessageHandler((request, _) => Task.FromResult(
+            request.RequestUri == UpdateCheckService.LatestReleaseApiUri
+                ? JsonResponse(ReleaseWithInstaller(InstallerUrl, "sha256:" + digest, payload.Length))
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) })));
+        var service = new UpdateCheckService(client);
+        var result = await service.CheckAsync(new Version(5, 2, 15));
+
+        if (!matches)
+        {
+            Assert.ThrowsAsync<InvalidDataException>(() => service.DownloadInstallerAsync(result, CancellationToken.None));
+            return;
+        }
+
+        string path = await service.DownloadInstallerAsync(result, CancellationToken.None);
+        try
+        {
+            Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(payload));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static string ReleaseWithInstaller(string uri, string digest, int length) => $$"""
+        { "tag_name": "v5.3.0", "html_url": "https://github.com/Learnmore-smart/OpenNotes/releases/tag/v5.3.0",
+          "assets": [{ "name": "OpenNotes-Setup-5.3.0.exe", "browser_download_url": "{{uri}}",
+                       "size": {{length}}, "digest": "{{digest}}" }] }
+        """;
+
     [TestCase("v5.3.0", true, "5.3.0.0")]
     [TestCase("5.2.7", false, "5.2.7.0")]
     [TestCase("5.2.6.9", false, "5.2.6.9")]

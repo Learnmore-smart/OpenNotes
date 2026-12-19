@@ -257,8 +257,9 @@ public sealed class WinUiParitySourceTests
             Assert.That(source, Does.Contain("_reRenderCts"));
             Assert.That(source, Does.Contain("_scrollReRenderCts"));
 
-            // Deterministic teardown — a collapsed Frame may never raise
-            // Unloaded, so CloseTab calls ShutdownEditor synchronously.
+            // Deterministic teardown — close/navigation awaits the async
+            // release path, while ShutdownEditor remains a synchronous
+            // compatibility shim into the same funnel.
             Assert.That(source, Does.Contain("public void ShutdownEditor() => ReleaseResources();"));
             Assert.That(source, Does.Contain("ReleaseResourcesAsync()"));
             Assert.That(source, Does.Contain("DeferredTeardownAsync"));

@@ -77,6 +77,9 @@ namespace Caelum.Pages
             OnPropertyChanged(nameof(IsSelectionMode));
             OnPropertyChanged(nameof(SelectionBarVisibility));
             OnPropertyChanged(nameof(IsChoosingMoveTarget));
+            // The armed picker repurposes the NavigateUp pill (move into the
+            // parent) — its accessible name follows the armed state.
+            OnPropertyChanged(nameof(NavigateUpAutomationName));
             OnPropertyChanged(nameof(CanChooseMoveTarget));
             OnPropertyChanged(nameof(SelectedTileCount));
             OnPropertyChanged(nameof(HasSelectedTiles));
@@ -151,6 +154,12 @@ namespace Caelum.Pages
 
             UpdateHeaderText();
             RefreshSelectionState();
+            // Button/summary strings can grow without changing the floating
+            // bar's width, so SizeChanged never fires for a language swap.
+            QueueSelectionActionBarReflow();
+            // Tile accessible names need no imperative sweep here: they bind
+            // to HomeTile.AccessibleName, which the RefreshDisplay() above
+            // just re-raised for the new language.
             // T13-B: the empty-state copy is bound — re-raise so a language
             // swap repaints title/hint/CTA while the panel is on screen.
             RefreshEmptyState();

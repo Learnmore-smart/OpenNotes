@@ -35,3 +35,5 @@ is hit-test/tabbable-inert.
 
 ## Open Threads / Resume Context
 - **Status:** GREEN — all toolbar icons instantiate; editor smoke passes.
+
+- 2026-11-18: Add a fountain-pen nib, broad marker and dashed selection outline for editor tool buttons.

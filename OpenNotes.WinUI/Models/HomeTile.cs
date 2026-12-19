@@ -55,6 +55,22 @@ namespace Caelum.Models
             ? "HomeTile_Add"
             : $"HomeTile_{FileName}";
 
+        /// <summary>
+        /// Friendly UIA name for the tile's activation surface. Files and
+        /// folders already read as their display name; the add tile has no
+        /// name of its own, so it borrows the localized library-empty CTA
+        /// copy ("Open or create" — exactly what its flyout offers). Binding
+        /// this instead of <see cref="AutomationId"/> keeps the raw smoke id
+        /// out of screen readers, and because it is declarative it cannot be
+        /// clobbered back to the id when <see cref="RefreshDisplay"/>/
+        /// <see cref="SetPath"/> re-raise <c>AutomationId</c> on theme or
+        /// language sweeps (the earlier imperative re-stamp raced exactly
+        /// that re-evaluation).
+        /// </summary>
+        public string AccessibleName => IsAddTile
+            ? LocalizationService.Get("Home.Empty.LibraryAction")
+            : FileName;
+
         private bool _isSelected;
         public bool IsSelected
         {
@@ -358,6 +374,7 @@ namespace Caelum.Models
             OnPropertyChanged(nameof(FileName));
             OnPropertyChanged(nameof(InfoText));
             OnPropertyChanged(nameof(AutomationId));
+            OnPropertyChanged(nameof(AccessibleName));
             OnPropertyChanged(nameof(FolderTabBrush));
             OnPropertyChanged(nameof(FolderBodyBrush));
             OnPropertyChanged(nameof(FolderLineBrush));

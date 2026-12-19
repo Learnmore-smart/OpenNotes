@@ -224,6 +224,59 @@ namespace Caelum.Services
         }
 
         /// <summary>
+        /// V7 "Mica Studio" motion hierarchy. New code paths request motion by
+        /// class instead of hard-coding millisecond values: <see cref="Fast"/>
+        /// is hover/press feedback (~100 ms), <see cref="Base"/> is standard
+        /// reveals and panel movement (~167 ms), <see cref="Slow"/> is spatial
+        /// movement (~280 ms). The token values live in
+        /// <c>MotionDurationFast/Base/Slow</c> and are rewritten (and zeroed
+        /// under reduced motion) on every <see cref="Apply"/>.
+        /// </summary>
+        public enum MotionSpeed
+        {
+            Fast,
+            Base,
+            Slow
+        }
+
+        /// <summary>
+        /// Motion-class overload of <see cref="GetAnimationDuration(TimeSpan)"/>:
+        /// reads the matching <c>MotionDurationFast/Base/Slow</c> token so every
+        /// code-driven storyboard shares one motion hierarchy. (XAML visual
+        /// states cannot consume the tokens — <c>GeneratedDuration</c> only
+        /// accepts a fixed literal — so template transitions keep their own
+        /// short constant durations.) Returns <see cref="TimeSpan.Zero"/> under
+        /// reduced motion — a zero duration is a real, interruptible end state,
+        /// never a skipped update. Falls back to the design-time class values
+        /// when the token is missing or malformed so callers never depend on
+        /// resource-load ordering.
+        /// </summary>
+        public static TimeSpan GetAnimationDuration(MotionSpeed speed)
+        {
+            if (!ShouldAnimate)
+                return TimeSpan.Zero;
+
+            string key = speed switch
+            {
+                MotionSpeed.Fast => "MotionDurationFast",
+                MotionSpeed.Slow => "MotionDurationSlow",
+                _ => "MotionDurationBase"
+            };
+
+            if (Application.Current?.Resources.TryGetValue(key, out var value) == true &&
+                value is Duration duration &&
+                duration.HasTimeSpan && duration.TimeSpan > TimeSpan.Zero)
+                return duration.TimeSpan;
+
+            return speed switch
+            {
+                MotionSpeed.Fast => TimeSpan.FromMilliseconds(100),
+                MotionSpeed.Slow => TimeSpan.FromMilliseconds(280),
+                _ => TimeSpan.FromMilliseconds(167)
+            };
+        }
+
+        /// <summary>
         /// Returns the live shadow opacity for code-created popup/chrome
         /// effects. Reading the resource at creation time keeps these effects
         /// aligned with ReduceTransparency without freezing a stale palette
@@ -238,14 +291,20 @@ namespace Caelum.Services
         }
 
         /// <summary>
-        /// Re-evaluates the System theme/accessibility inputs and reapplies when
-        /// the requested theme derives from them. Mirrors the WPF refresh hook
-        /// minus the deterministic test overrides.
+        /// Re-evaluates the OS theme/accessibility inputs and reapplies the
+        /// requested configuration. Unlike the WPF hook this is NOT gated on
+        /// the System/HighContrast themes: the WinUI port consumes OS state in
+        /// every configuration — explicit Light/Dark still re-root the accent
+        /// ramp at the system accent, high contrast re-reads the
+        /// system-vs-static sourcing probe, and motion/transparency probe the
+        /// OS whenever the caller has not pinned explicit overrides. The OS
+        /// callbacks are low-frequency and <see cref="Apply"/> is idempotent,
+        /// so an occasionally unnecessary re-apply is cheaper than stale
+        /// accent/motion state.
         /// </summary>
         public static void RefreshSystemPreferences()
         {
-            if (RequestedTheme == "System" || RequestedTheme == "HighContrast")
-                Apply(RequestedTheme, ReduceMotionOverride, ReduceTransparencyOverride, RequestedWorkspaceBackdrop);
+            Apply(RequestedTheme, ReduceMotionOverride, ReduceTransparencyOverride, RequestedWorkspaceBackdrop);
         }
 
         /// <summary>
@@ -317,6 +376,14 @@ namespace Caelum.Services
             foreach (var entry in palette)
                 resources[entry.Key] = CreateBrush(entry.Value);
 
+            // V7 system-accent derivation. Non-high-contrast themes re-root
+            // the accent ramp at the Windows system accent when the OS
+            // provides one (falling back to the palette accent). High
+            // contrast NEVER enters this path — its accent/selection
+            // mappings are a system contract owned by the block below.
+            if (!IsHighContrast)
+                ApplySystemAccentDerivation(resources, palette);
+
             if (IsHighContrast && IsSystemHighContrast())
             {
                 // High contrast is a system contract, not a decorative theme.
@@ -379,11 +446,22 @@ namespace Caelum.Services
             resources["ThemeControlBrush"] = resources["ThemeSurfaceAltBrush"];
             resources["ThemeTextBrush"] = resources["ThemeForegroundBrush"];
             resources["ThemeSubtleTextBrush"] = resources["ThemeSubtleForegroundBrush"];
-            resources["ThemeDangerBrush"] = IsHighContrast
+            Brush dangerBrush = IsHighContrast
                 ? (IsSystemHighContrast()
                     ? CreateSystemBrush(UIColorType.Accent, "#FFFF00")
                     : CreateBrush(HighContrastPalette["ThemeSelectionBrush"]))
                 : CreateBrush(IsDark ? "#FFFF8A8A" : "#FFB42318");
+            resources["ThemeDangerBrush"] = dangerBrush;
+            // Filled danger chrome (the confirm button) pairs the fill with
+            // this foreground. The dark and high-contrast fills can be
+            // LIGHT (pale red / the HC yellow or system accent), so a fixed
+            // white foreground is illegible on them — pick black or white
+            // by whichever contrasts the resolved fill better. Pure
+            // deterministic math; no OS input beyond the fill itself.
+            Color dangerFill = (dangerBrush as SolidColorBrush)?.Color
+                ?? ParseHexColor("#FFB42318");
+            resources["ThemeDangerForegroundBrush"] = new SolidColorBrush(
+                PickLegibleForeground(dangerFill));
 
             // Fluent chrome-band tint (T12-A): the MainWindow chrome row
             // resolves this brush only while a system backdrop (Mica or
@@ -397,10 +475,55 @@ namespace Caelum.Services
                 ? resources["ThemeToolbarBrush"]
                 : CreateBrush(IsDark ? "#B317212C" : "#B3FFFFFF");
 
+            // V7 "Mica Studio" surface tokens.
+            // ThemeRadiusPaper is the small PDF page radius; the value is
+            // theme-independent but is still rewritten on every apply so the
+            // root resource can never drift or go missing — root entries are
+            // the single source of truth.
+            resources["ThemeRadiusPaper"] = new CornerRadius(3);
+
+            // Paper hairline: NEUTRAL in every theme — it separates white
+            // paper from the desk and must never tint the page bitmap, so no
+            // accent/ink color ever reaches this key. The translucent
+            // hairline composits crisply over the workspace; under high
+            // contrast or reduced transparency alpha is wrong, so it falls
+            // back to the opaque neutral border brush (which the system-HC
+            // mapping above ties to the OS foreground color).
+            resources["ThemePaperBorderBrush"] = IsHighContrast || ReduceTransparency
+                ? resources["ThemeBorderBrush"]
+                : CreateBrush(IsDark ? "#3DFFFFFF" : "#33000000");
+
+            // Floating toolbar / overlay surfaces carry subtle alpha while
+            // transparency effects are allowed and become fully opaque under
+            // high contrast or reduced transparency — same contract as
+            // ThemeChromeBrush above. The opaque fallbacks reuse the already
+            // resolved toolbar/surface brushes so the surfaces stay coherent
+            // with the rest of the chrome.
+            resources["ThemeToolbarTranslucentBrush"] = IsHighContrast || ReduceTransparency
+                ? resources["ThemeToolbarBrush"]
+                : CreateBrush(IsDark ? "#E617212C" : "#E6FFFFFF");
+            resources["ThemeOverlayTranslucentBrush"] = IsHighContrast || ReduceTransparency
+                ? resources["ThemeSurfaceBrush"]
+                : CreateBrush(IsDark ? "#D917212C" : "#D9FFFFFF");
+
             // These tokens let custom controls opt into accessibility settings
             // without hard-coding animation or opacity values in every view.
+            // ThemeAnimationDuration stays for compatibility; the V7 motion
+            // hierarchy (fast feedback 100 ms / base reveals 167 ms / slow
+            // spatial movement 280 ms) is rewritten alongside it, and reduced
+            // motion zeroes every one of them so code-driven storyboards that
+            // resolve durations through GetAnimationDuration snap to their end
+            // states. XAML visual-state transitions do NOT consume these
+            // tokens — GeneratedDuration cannot bind a resource — so template
+            // transitions keep their own short fixed durations.
             resources["ThemeAnimationDuration"] = new Duration(
                 ReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(160));
+            resources["MotionDurationFast"] = new Duration(
+                ReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(100));
+            resources["MotionDurationBase"] = new Duration(
+                ReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(167));
+            resources["MotionDurationSlow"] = new Duration(
+                ReduceMotion ? TimeSpan.Zero : TimeSpan.FromMilliseconds(280));
             resources["ThemeSurfaceOpacity"] = ReduceTransparency ? 1.0 : 0.96;
             resources["ThemeShadowOpacity"] = ReduceTransparency ? 0.0 : 0.12;
             resources["ThemeFocusBrush"] = IsHighContrast
@@ -477,12 +600,13 @@ namespace Caelum.Services
 
         /// <summary>
         /// OS preference callbacks may arrive on a non-UI thread; marshal the
-        /// refresh through a registered window's dispatcher.
+        /// refresh through a registered window's dispatcher. Deliberately not
+        /// gated on the requested theme: ColorValuesChanged also fires for
+        /// accent and effects-preference changes, which explicit Light/Dark
+        /// still consume (accent derivation, motion/transparency probes).
         /// </summary>
         private static void RefreshOnUiThread()
         {
-            if (RequestedTheme != "System" && !IsHighContrast)
-                return;
             // No windows left: nothing to refresh, and RefreshSystemPreferences
             // → Apply would mutate Application.Resources off the UI thread.
             if (Windows.Count == 0)
@@ -613,6 +737,192 @@ namespace Caelum.Services
             };
         }
 
+        /// <summary>
+        /// V7 system-accent derivation for non-high-contrast themes: re-roots
+        /// the accent ramp at the Windows system accent (or the palette accent
+        /// when the OS probe fails) and derives accent hover/pressed, the
+        /// selection wash/foreground, and the ink accent through deterministic
+        /// color blending. Every step after the probe is pure color math, so
+        /// this method can never throw on a missing/limited UISettings — the
+        /// worst case is the hand-tuned palette accent as the blend base.
+        /// High contrast never calls this: its mappings are a system contract.
+        /// </summary>
+        private static void ApplySystemAccentDerivation(
+            ResourceDictionary resources,
+            IReadOnlyDictionary<string, string> palette)
+        {
+            Color fallbackAccent = ParseHexColor(palette["ThemeAccentBrush"]);
+            Color accent = TryGetSystemAccent(fallbackAccent);
+            bool dark = IsDark;
+
+            // Hover/pressed mirror the hand-tuned palette relationship: light
+            // themes darken the accent under the pointer, dark themes lighten
+            // on hover and darken on press.
+            Color accentHover = dark
+                ? BlendColors(accent, Colors.White, 0.16)
+                : BlendColors(accent, Colors.Black, 0.14);
+            Color accentPressed = dark
+                ? BlendColors(accent, Colors.Black, 0.20)
+                : BlendColors(accent, Colors.Black, 0.28);
+
+            // Selection wash is a conservative tint of the accent — very light
+            // on light paper, deeply muted on dark — and the selection
+            // foreground keeps a legible accent-family text color over it.
+            Color selectionWash = dark
+                ? BlendColors(accent, Colors.Black, 0.70)
+                : BlendColors(accent, Colors.White, 0.86);
+            Color selectionForeground = dark
+                ? BlendColors(accent, Colors.White, 0.80)
+                : BlendColors(accent, Colors.Black, 0.25);
+
+            // Ink accent is nudged toward the paper contrast direction so a
+            // user-chosen system accent stays legible as ink on paper.
+            Color inkAccent = dark
+                ? BlendColors(accent, Colors.White, 0.30)
+                : BlendColors(accent, Colors.Black, 0.08);
+
+            // Contrast floor for the critical pairs. Very pale system
+            // accents (yellow, white, light green) otherwise derive a
+            // selection foreground that is illegible on its own wash and
+            // ink that vanishes on paper. The floor is a no-op whenever
+            // the plain blend already passes — saturated accents keep the
+            // exact deterministic math — and only then steps toward the
+            // theme's readable endpoint (black on light, white on dark)
+            // just far enough to pass. Accent hover/pressed get NO floor:
+            // nothing in the port pairs them with text, so guarding them
+            // would distort decorative fills for no legibility gain.
+            Color readableEndpoint = dark ? Colors.White : Colors.Black;
+            selectionForeground = EnsureContrast(
+                selectionForeground, selectionWash, MinSelectionContrast, readableEndpoint);
+            Color paper = ParseHexColor(palette["ThemePaperBrush"]);
+            inkAccent = EnsureContrast(inkAccent, paper, MinInkContrast, readableEndpoint);
+
+            resources["ThemeAccentBrush"] = new SolidColorBrush(accent);
+            resources["ThemeAccentHoverBrush"] = new SolidColorBrush(accentHover);
+            resources["ThemeAccentPressedBrush"] = new SolidColorBrush(accentPressed);
+            resources["ThemeSelectionBrush"] = new SolidColorBrush(selectionWash);
+            resources["ThemeSelectionForegroundBrush"] = new SolidColorBrush(selectionForeground);
+            resources["ThemeInkBrush"] = new SolidColorBrush(inkAccent);
+        }
+
+        /// <summary>
+        /// Best-effort read of the Windows system accent color. UISettings can
+        /// throw or be unavailable (no shell, early startup, dying process), so
+        /// any failure — or a fully transparent probe result — falls back to
+        /// the palette accent. Never throws.
+        /// </summary>
+        private static Color TryGetSystemAccent(Color fallback)
+        {
+            try
+            {
+                Color accent = (_uiSettings ??= new UISettings()).GetColorValue(UIColorType.Accent);
+                return accent.A == 0 ? fallback : accent;
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        /// <summary>
+        /// Deterministic per-channel linear blend of <paramref name="overlay"/>
+        /// over <paramref name="baseColor"/> — 0 returns the base color, 1 the
+        /// overlay. Pure and clamped: no UISettings, no resource lookups, same
+        /// inputs always produce the same color, so accent derivation can never
+        /// throw or drift between runs.
+        /// </summary>
+        private static Color BlendColors(Color baseColor, Color overlay, double amount)
+        {
+            double t = Math.Clamp(amount, 0.0, 1.0);
+            byte BlendChannel(byte baseChannel, byte overlayChannel) =>
+                (byte)Math.Round(baseChannel + (overlayChannel - baseChannel) * t);
+            return Color.FromArgb(
+                BlendChannel(baseColor.A, overlay.A),
+                BlendChannel(baseColor.R, overlay.R),
+                BlendChannel(baseColor.G, overlay.G),
+                BlendChannel(baseColor.B, overlay.B));
+        }
+
+        // WCAG contrast floors for the accent-derived critical pairs:
+        // 4.5 for the selection foreground (small text on the selection
+        // wash), 3.0 for ink on paper (strokes/large glyphs — a higher
+        // floor would distort saturated-but-light user accents far more
+        // often for little legibility gain).
+        private const double MinSelectionContrast = 4.5;
+        private const double MinInkContrast = 3.0;
+
+        /// <summary>
+        /// WCAG 2.x relative luminance of a color (sRGB channel
+        /// linearization). Pure deterministic math — same input always
+        /// yields the same value, so the contrast floor can never make a
+        /// theme application nondeterministic. Alpha is ignored: the
+        /// guarded pairs are opaque-on-opaque by construction.
+        /// </summary>
+        private static double RelativeLuminance(Color color)
+        {
+            static double Linearize(byte channel)
+            {
+                double c = channel / 255.0;
+                return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+            }
+
+            return 0.2126 * Linearize(color.R)
+                + 0.7152 * Linearize(color.G)
+                + 0.0722 * Linearize(color.B);
+        }
+
+        /// <summary>
+        /// WCAG contrast ratio (1–21) between two colors. Pure and symmetric.
+        /// </summary>
+        private static double ContrastRatio(Color first, Color second)
+        {
+            double firstLuminance = RelativeLuminance(first);
+            double secondLuminance = RelativeLuminance(second);
+            double lighter = Math.Max(firstLuminance, secondLuminance);
+            double darker = Math.Min(firstLuminance, secondLuminance);
+            return (lighter + 0.05) / (darker + 0.05);
+        }
+
+        /// <summary>
+        /// Picks black or white — whichever contrasts <paramref name="fill"/>
+        /// better — as the foreground for a filled surface. Ties break to
+        /// black; either way the choice is the best legible endpoint the
+        /// binary pick allows.
+        /// </summary>
+        private static Color PickLegibleForeground(Color fill)
+        {
+            return ContrastRatio(Colors.Black, fill) >= ContrastRatio(Colors.White, fill)
+                ? Colors.Black
+                : Colors.White;
+        }
+
+        /// <summary>
+        /// Conservative contrast guard: returns <paramref name="color"/>
+        /// unchanged when it already meets <paramref name="floor"/> against
+        /// <paramref name="background"/> — the deterministic blend is never
+        /// disturbed for accents that pass — and otherwise steps the color
+        /// toward <paramref name="readableEndpoint"/> in sixteenths until
+        /// the floor passes. Luminance moves monotonically along the blend,
+        /// so the first passing step is the least-distorted readable color;
+        /// the endpoint itself is the worst-case fallback and always passes
+        /// for the pairs it guards (the selection wash and paper are pushed
+        /// to the opposite extreme by the derivation itself).
+        /// </summary>
+        private static Color EnsureContrast(Color color, Color background, double floor, Color readableEndpoint)
+        {
+            if (ContrastRatio(color, background) >= floor)
+                return color;
+
+            for (int step = 1; step <= 16; step++)
+            {
+                Color candidate = BlendColors(color, readableEndpoint, step / 16.0);
+                if (ContrastRatio(candidate, background) >= floor)
+                    return candidate;
+            }
+
+            return readableEndpoint;
+        }
+
         internal static SolidColorBrush CreateBrush(string hex)
         {
             var color = ParseHexColor(hex);
@@ -642,7 +952,15 @@ namespace Caelum.Services
                 value = "FF" + value;
             if (value.Length != 8 ||
                 !uint.TryParse(value, System.Globalization.NumberStyles.HexNumber, null, out uint argb))
+            {
+                // Every production caller passes a compile-time palette
+                // constant, so a malformed value is a programming error —
+                // surface it in debug builds instead of silently painting
+                // transparent. Release keeps the lenient transparent
+                // fallback: an invisible brush beats a crashed theme apply.
+                System.Diagnostics.Debug.Assert(false, $"Malformed theme color '{hex}' — expected #RRGGBB or #AARRGGBB.");
                 return Colors.Transparent;
+            }
 
             return Color.FromArgb(
                 (byte)(argb >> 24),

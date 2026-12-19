@@ -1,5 +1,5 @@
 # OpenNotes.WinUI/Controls/PdfPageControl.xaml(.cs)
-> Last updated: 2026-09-25 (V6 Task 9 Phase B — ClearAllAnnotations for version restore) | Protection: STANDARD
+> Last updated: 2026-12-17 (V7 correctness closeout — primary-button placement gates) | Protection: STANDARD
 
 ## Purpose
 `Caelum.Controls.PdfPageControl : UserControl` — the per-page frame stacked in
@@ -16,7 +16,14 @@
   `ImageOverlayCanvas` → **`InkSurface` (ink strokes)** → `ShapePreviewCanvas` →
   `TextOverlayCanvas` → `HighlightsCanvas` → `PdfTextSelectionCanvas` →
   `SelectionOverlayCanvas` → `HiddenInkCanvas` → `EraserCanvas` (hosts the
-  `EraserIndicator` `Ellipse`) → `LaserInkCanvas`.
+  `EraserIndicator` `Ellipse`) → `LaserInkCanvas`. V7 paper treatment:
+  the shadow caster and `PageCardClip` both use `ThemeRadiusPaper`, and a
+  final non-hit-testable `PagePaperHairline` sibling overlays one neutral
+  1-DIP `ThemePaperBorderBrush` stroke with the same radius. The hairline
+  deliberately is NOT a `BorderThickness` on the clipping host, so it can
+  never inset or shift PDF bitmap, ink, selection, or annotation layout
+  coordinates. `PageGrid Background="White"` remains unchanged — no paper
+  tint is applied.
 - `Ink` exposes the `InkSurface` so `EditorPage.ApplyToolToAllPages` pushes
   tool/colour/size/`AppSettings` fields directly; the ctor assigns
   `InkSurface.EraserIndicator = EraserIndicator` and forwards
@@ -113,6 +120,10 @@
   (empty-overlay press → editor's `CreateTextBox`) and
   `BackgroundPointerPressed` (sticky-tool placement + deselect + the
   `_lastClickedPage/_lastClickedPoint` paste anchor) instead of inking.
+  Both forwarders are primary-button gestures for mouse input: right/middle
+  presses return unhandled before the editor can create annotations or move
+  the paste anchor, leaving context-menu ownership intact; pen/touch primary
+  contact behavior is unchanged.
 - **Overlay data registry** (`_overlayData: Dictionary<Grid,object>`) —
   the annotation payload behind a container (`StickyNoteAnnotation`
   today); `GetOverlayData`/`SetOverlayData`/`GetOverlayContainers` back the
@@ -268,6 +279,23 @@
   `_overlayData`/`_imageDataById`/`_imageContainers`/`_highlights`/`_selectedTextContainers`.
 
 ## Open Threads / Resume Context
+- **V7 editor fix pass review note (2026-12-16):** the selection corner
+  handles + rotate knob extending past the paper edge (clipped by
+  `PageCardClip` for selections near the boundary) were reviewed and
+  deliberately left as-is: the handle visuals are decorative
+  (`IsHitTestVisible=false`) because the resize/rotate hit math is
+  geometry-based (`StrokeGeometry.TryGetResizeHandleIndex`), so the clip
+  costs nothing behavioral — and moving `SelectionOverlayCanvas` outside
+  the clipping host would re-order the annotation layer stack against the
+  ink surface for a cosmetic-only change. Revisit only if a future design
+  pass wants the handles fully painted at the paper edge.
+- **V7 Task 4 status (2026-12-16):** paper-card polish implemented. Shadow
+  caster + `PageCardClip` share `ThemeRadiusPaper`; `PagePaperHairline` is a
+  non-hit-testable overlay sibling using `ThemePaperBorderBrush` at 1 DIP;
+  ThemeShadow/`Translation` z-elevation and the full annotation layer order
+  are unchanged. Focused paper/motion contracts pass. Note: the older
+  T13-A source fixture still pins `ThemeRadiusControl` for `PageCardClip`
+  and fails until its owner migrates the contract to the V7 paper tier.
 - **Status:** GREEN — Phase A ink (pen/highlighter/eraser, pressure, scribble
   shape recognition, undo seams) + Phase B (select/lasso/transforms, shapes,
   hidden ink, laser, ruler bridge) + Task 8 Phase A (text/sticky overlay
@@ -279,3 +307,14 @@
 - 2026-09-26 T14-C: `CursorExtensions.SetHand` on the sticky-note `hitButton` (marker is clickable/draggable chrome). | Devin
 - 2026-09-26 T14-A: `IsFinite(PointD)` helper + non-finite guards on every raw-pointer→XAML-geometry path (the v6.0.3 stowed E_INVALIDARG vector): `SelectionOverlay_PointerPressed` swallows non-finite `pos` (`Handled` — press-swallow precedent), `PointerMoved` returns UNHANDLED on non-finite `pos` (hover-path parity — only captured-pointer moves mark handled); both gate before freeform `Polyline.Points`, selection-rect `Canvas.SetLeft/Top`, and drag/resize anchors; `Ink_ShapeDragStarted/Updated` skip non-finite anchor/current, `Ink_ShapeDragEnded` substitutes the anchor for a non-finite release (zero-size → sub-threshold → no commit, cleanup intact); `UpdateShapePreview` skips non-finite preview vertices; `AddHiddenInkVisual` skips non-finite `pt[0]/pt[1]` mask vertices; all three laser loops (`Ink_LaserStrokeStarted/Appended/Completed`) skip non-finite points. Silent skips — no per-move logging (hot paths); `StrokeRenderer`'s capped `LogFault` remains the observability. | Devin
 - 2026-09-25 Task 9 Phase B: `ClearAllAnnotations()` added for the version-history restore sweep. | Devin
+- 2026-12-16 V7 Task 4 paper treatment: shadow caster and `PageCardClip`
+  moved together to `ThemeRadiusPaper`; added `PagePaperHairline`, a
+  non-hit-testable rounded sibling overlay with 1-DIP
+  `ThemePaperBorderBrush`. The stroke stays out of the clipping host so
+  bitmap/ink/annotation coordinates do not inset; `PageGrid` remains pure
+  white and all existing layer ordering, ThemeShadow, z-translation,
+  AutomationIds, input gates, and annotation behavior are unchanged. | Devin
+- 2026-12-17 V7 correctness closeout: `TextOverlayCanvas_PointerPressed` and
+  `PageGrid_PointerPressed` now ignore non-primary mouse buttons before
+  forwarding to the editor, closing the right/middle-click text-box/sticky-note
+  placement and paste-anchor mutation gap while preserving pen/touch behavior. | Devin

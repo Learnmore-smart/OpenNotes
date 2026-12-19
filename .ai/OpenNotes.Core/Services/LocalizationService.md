@@ -1,5 +1,7 @@
 # OpenNotes.Core/Services/LocalizationService.cs
-> Last updated: 2026-08-24（Wave4 review-follow-up + Wave5 backdrop labels verified; parent Wave4 bookkeeping remains in progress） | Protection: STANDARD
+> Last updated: 2026-12-17 (WinUI shell UIA keys — Main.NavigateForward/More/Minimize/Maximize/Sort) | Protection: STANDARD
+>
+> Previously: 2026-08-24（Wave4 review-follow-up + Wave5 backdrop labels verified; parent Wave4 bookkeeping remains in progress）
 
 > 2026-08-25 GREEN: removed `Editor.SidebarResize` with the retired resize affordance; i18n passes 293 catalog entries / 480 calls / 0 hard-coded visible strings.
 
@@ -8,6 +10,7 @@
 Central catalog for English, Simplified Chinese, and French UI strings and culture switching.
 
 ## Open Threads / Resume Context
+- 2026-12-17 WinUI shell UIA polish adds `Main.NavigateForward` (Forward/前进/Avancer), `Main.More` (More/更多/Plus), `Main.Minimize` (Minimize/最小化/Réduire), `Main.Maximize` (Maximize/最大化/Agrandir) and `Main.Sort` (Sort/排序/Trier) — the five previously hardcoded English shell accessible names in `OpenNotes.WinUI/MainWindow.xaml` (nav-forward/overflow/caption/sort buttons). Terminology reuses the catalog's existing sort/navigation language (按名称排序/Trier par nom; caption verbs follow OS zh/fr convention). The WinUI `MainWindow.ApplyLocalization` re-stamps them at startup and on every language change. | Devin
 - 2026-08-31 shape follow-up replaces the geometry-specific dashed-line label with localized line-style header/Solid/Dashed labels; catalog tests cover exact EN/ZH/FR values.
 - v5.2.13 adds `Home.DocumentFilter`, `Home.OpenDocumentTitle`, `Home.ConvertingWord`, `Home.WordConverterMissing`, and `Home.WordConvertFailed` with EN/ZH/FR placeholder parity.
 - v5.2.6 adds `Editor.ShapeDashedLine`: “Dashed line” / “虚线” / “Ligne pointillée”, preserving literal catalog lookup and three-language parity.
@@ -52,3 +55,5 @@ Central catalog for English, Simplified Chinese, and French UI strings and cultu
   message (a `Process.Start` failure is NOT an update-check failure).
   | Devin
 - 2026-09-25 Task 9 Phase B adds `Editor.ColorTooltip` ("Color"/颜色/Couleur) — the WinUI editor's text-color fallback key that the WinUI localization coverage test surfaced as referenced-but-missing. `WinUiLocalizationCoverageTests` now pins every literal WinUI key to the catalog in all three languages. | Devin
+
+- 2026-11-18: Add EN/ZH/FR installer display and error copy.

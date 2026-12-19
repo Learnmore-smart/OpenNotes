@@ -282,9 +282,14 @@ public sealed class EditorTextStickySourceTests
                 "IsInteractiveEditorChrome(focusedElement)", preview, StringComparison.Ordinal);
             int nudge = editor.IndexOf(
                 "TryGetTextBoxNudge(e.Key", preview, StringComparison.Ordinal);
-            int deleteBranch = editor.IndexOf(
+            // The loading-overlay gate ahead of the chrome guard legitimately
+            // carries an earlier Delete/Back occurrence (an input swallow, not
+            // the mutation branch), so the document-mutation branch must be
+            // located AFTER the guard it is ordered behind — searching from
+            // the handler start would pin the swallow's position instead.
+            int deleteBranch = chromeGuard < 0 ? -1 : editor.IndexOf(
                 "e.Key == VirtualKey.Delete || e.Key == VirtualKey.Back",
-                preview, StringComparison.Ordinal);
+                chromeGuard, StringComparison.Ordinal);
             Assert.That(chromeGuard, Is.GreaterThan(preview),
                 "PreviewKeyDown must call the chrome guard");
             Assert.That(nudge, Is.GreaterThan(chromeGuard),

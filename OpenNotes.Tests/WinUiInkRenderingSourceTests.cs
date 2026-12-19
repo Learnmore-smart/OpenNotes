@@ -23,6 +23,48 @@ namespace Caelum.Tests;
 public sealed class WinUiInkRenderingSourceTests
 {
     [Test]
+    public void PenOwnsCapturedStrokeUntilReleaseOrCancellation()
+    {
+        string surface = Read("Controls", "InkSurface.cs");
+        string editor = Read("Pages", "EditorPage.xaml.cs");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(surface.IndexOf("if (!CapturePointer(e.Pointer))", StringComparison.Ordinal), Is.GreaterThan(0));
+            Assert.That(surface.IndexOf("host.ManipulationMode &= ~ManipulationModes.System", StringComparison.Ordinal),
+                Is.GreaterThan(surface.IndexOf("if (!CapturePointer(e.Pointer))", StringComparison.Ordinal)));
+            Assert.That(surface, Does.Contain("if (isPen && PenManipulationHost is { } host)"));
+            Assert.That(surface, Does.Contain("host.ManipulationMode = mode;"));
+            Assert.That(surface, Does.Contain("ReleasePointerCaptures();"));
+            Assert.That(editor, Does.Contain("pageControl.Ink.PenManipulationHost = PagesContainer;"));
+            Assert.That(editor, Does.Contain("_pageControls.Any(page => page.Ink.IsCollectingInk)"));
+        });
+    }
+
+    [Test]
+    public void MousePressesOnlyLeftButtonBeginInkInput()
+    {
+        string surface = Read("Controls", "InkSurface.cs");
+        int pressStart = surface.IndexOf("private void InkSurface_PointerPressed", StringComparison.Ordinal);
+        Assert.That(pressStart, Is.GreaterThanOrEqualTo(0));
+        int capture = surface.IndexOf("CapturePointer(e.Pointer)", pressStart, StringComparison.Ordinal);
+        int activeGestureSwallow = surface.IndexOf("if (_activePointerId.HasValue)", pressStart, StringComparison.Ordinal);
+        int mouseGate = surface.IndexOf("isMouse && !props.IsLeftButtonPressed", pressStart, StringComparison.Ordinal);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(mouseGate, Is.GreaterThanOrEqualTo(0),
+                "right/middle mouse presses must not enter the ink gesture pipeline");
+            Assert.That(activeGestureSwallow, Is.GreaterThan(mouseGate),
+                "the active-gesture swallow must not re-handle a right/middle mouse press");
+            Assert.That(capture, Is.GreaterThan(mouseGate),
+                "non-left mouse presses return before capture so context routing can still own them");
+            Assert.That(surface, Does.Contain("if (!isPen && !isMouse)"),
+                "the pen/touch device arbitration remains in place");
+        });
+    }
+
+    [Test]
     public void StrokeGeometryUsesNonzeroFillRuleSoCrossingsFillSolid()
     {
         string renderer = Read("Rendering", "StrokeRenderer.cs");

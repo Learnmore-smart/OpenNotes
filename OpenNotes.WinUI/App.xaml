@@ -60,6 +60,11 @@
             <SolidColorBrush x:Key="ThemeMarginBrush" Color="#C2414B"/>
             <SolidColorBrush x:Key="ThemeMarkBrush" Color="#D9A72E"/>
             <SolidColorBrush x:Key="ThemeDangerBrush" Color="#FFB42318"/>
+            <!-- Legible foreground for filled danger chrome, paired with
+                 ThemeDangerBrush. White is correct for the light-theme fill,
+                 but dark/HC danger fills can be light — Apply re-resolves
+                 this per theme as black or white by contrast. -->
+            <SolidColorBrush x:Key="ThemeDangerForegroundBrush" Color="#FFFFFF"/>
             <SolidColorBrush x:Key="ThemeWindowOutlineBrush" Color="#1F2937"/>
             <!-- Wave5 semantic aliases. WinUiThemeService rewrites these at runtime. -->
             <SolidColorBrush x:Key="ThemeWindowBrush" Color="#FFFFFF"/>
@@ -79,13 +84,47 @@
                  system backdrop (Mica/acrylic) is installed —
                  WinUiThemeService.Apply rewrites it per palette and flips
                  it to the opaque toolbar brush under high contrast /
-                 reduce-transparency. ThemeRadiusControl is the static
-                 Fluent corner used by the chrome styles; ThemeRadiusCard /
-                 ThemeRadiusPill are reserved for the T12-B content pass. -->
+                 reduce-transparency. ThemeRadiusControl (8) / ThemeRadiusCard
+                 (12) / ThemeRadiusPill (12) are the static Fluent corner
+                 geometry — control chrome, cards/flyouts, and pill surfaces
+                 across the shell, editor, and home all consume them. -->
             <SolidColorBrush x:Key="ThemeChromeBrush" Color="#B3FFFFFF"/>
             <CornerRadius x:Key="ThemeRadiusControl">8</CornerRadius>
-            <CornerRadius x:Key="ThemeRadiusCard">10</CornerRadius>
+            <CornerRadius x:Key="ThemeRadiusCard">12</CornerRadius>
             <CornerRadius x:Key="ThemeRadiusPill">12</CornerRadius>
+
+            <!-- V7 "Mica Studio" design tokens. Same root-level, in-place
+                 rewrite contract as the palette above: WinUiThemeService.Apply
+                 rewrites every one of these keys on every apply, so the values
+                 here are Light-theme placeholders only.
+                 ThemeRadiusPaper (3) is the small PDF page radius — white paper
+                 separates cleanly from the desk without heavy shadows.
+                 ThemePaperBorderBrush is the NEUTRAL paper hairline: it must
+                 never carry accent/ink color, only separate paper from desk.
+                 ThemeToolbarTranslucentBrush / ThemeOverlayTranslucentBrush are
+                 alpha-capable surface tokens for the floating toolbar and
+                 search/loading/drag overlays. Four brushes share the
+                 opaque-fallback contract — ThemeChromeBrush above plus the
+                 paper hairline and these two: under high contrast or reduced
+                 transparency Apply rewrites each of them to its opaque
+                 neutral/system-safe counterpart.
+                 MotionDurationFast (100 ms) / MotionDurationBase (167 ms) /
+                 MotionDurationSlow (280 ms) are the V7 motion hierarchy —
+                 hover/press feedback, standard reveals, spatial movement —
+                 consumed ONLY by code-driven storyboards through
+                 WinUiThemeService.GetAnimationDuration(MotionSpeed), which
+                 returns zero under reduced motion so those animations snap
+                 to their end states. XAML visual-state transitions cannot
+                 consume them: GeneratedDuration accepts only a fixed literal,
+                 so the template transitions in this file and the shell/editor
+                 styles keep their own short constant durations. -->
+            <CornerRadius x:Key="ThemeRadiusPaper">3</CornerRadius>
+            <SolidColorBrush x:Key="ThemePaperBorderBrush" Color="#33000000"/>
+            <SolidColorBrush x:Key="ThemeToolbarTranslucentBrush" Color="#E6FFFFFF"/>
+            <SolidColorBrush x:Key="ThemeOverlayTranslucentBrush" Color="#D9FFFFFF"/>
+            <Duration x:Key="MotionDurationFast">0:0:0.1</Duration>
+            <Duration x:Key="MotionDurationBase">0:0:0.167</Duration>
+            <Duration x:Key="MotionDurationSlow">0:0:0.28</Duration>
 
             <!-- Filled danger confirm button for code-built ContentDialogs
                  (WPF DialogDangerButton role), resolved from code by
@@ -97,12 +136,16 @@
                  transition convention as the T12/T13 styles (brushes can't
                  animate; the dedicated StateLayer's Opacity is what the
                  transitions interpolate). The fill rests on
-                 ThemeDangerBrush; hover/press darken it with translucent
-                 black StateLayer overlays (the palette carries no danger
-                 ramp tokens) and Disabled drops to 55%. -->
+                 ThemeDangerBrush and the foreground on
+                 ThemeDangerForegroundBrush — dark/HC danger fills can be
+                 light, so fixed white text is illegible on them and the
+                 foreground is a per-theme semantic token instead.
+                 Hover/press darken the fill with translucent black
+                 StateLayer overlays (the palette carries no danger ramp
+                 tokens) and Disabled drops to 55%. -->
             <Style x:Key="DialogDangerButtonStyle" TargetType="Button">
                 <Setter Property="Background" Value="{ThemeResource ThemeDangerBrush}"/>
-                <Setter Property="Foreground" Value="White"/>
+                <Setter Property="Foreground" Value="{ThemeResource ThemeDangerForegroundBrush}"/>
                 <Setter Property="FontSize" Value="13"/>
                 <Setter Property="FontWeight" Value="SemiBold"/>
                 <Setter Property="Height" Value="34"/>

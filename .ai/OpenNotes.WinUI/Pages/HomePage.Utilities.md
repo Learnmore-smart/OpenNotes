@@ -1,5 +1,5 @@
 # OpenNotes.WinUI/Pages/HomePage.Utilities.cs
-> Last updated: 2026-09-26 (T12-C — selection-bar entrance hook) | Protection: STANDARD
+> Last updated: 2026-12-17 (Lane F polish — ApplyLocalization queues selection-bar reflow) | Protection: STANDARD
 
 ## Purpose
 `Caelum.Pages.HomePage` partial — `INotifyPropertyChanged` implementation, selection-mode state machine, and `ApplyLocalization`. The WinUI counterpart of the WPF `HomePage.Utilities.cs` (minus the WPF `ContextMenu` refresh — WinUI menus are per-show `MenuFlyout`s).
@@ -8,9 +8,14 @@
 - **Selection state:** `IsChoosingMoveTarget`, `CanChooseMoveTarget`, `SelectedTileCount`, `HasSelectedTiles`, `CanSelectAllTiles`, `SelectionSummary`/`SelectionHint`, and the localized `Selection*Text` button labels — all `x:Bind`-facing.
 - `SetSelectionMode(bool)`/`ToggleSelectionMode()` — enters/exits selection mode, clears selection on exit, refreshes `SelectionBarVisibility` + per-tile `IsSelected` visuals; `MainWindow.SelectButton_Click` is the entry point. `SetSelectionMode(true)` also calls `PlaySelectionBarEntrance()` (main-file partial — fade+rise on `SelectionActionBar`; hide stays instant since the x:Bind collapse can't be delayed).
 - `ToggleTileSelection`, `ClearSelectedTiles`, `SelectAllVisibleTiles`, `RemoveSelectedTilesAsync` (danger-confirm → per-file `DeleteFileTileAsync`/`RemoveFileTileAsync`), and the selection-bar `Click` handlers (`SelectAll/Clear/Move/Remove/Delete/Done`). `MoveSelectionButton_Click` arms `IsChoosingMoveTarget` — the next folder click executes `MoveSelectedTilesToFolderAsync`.
-- `RefreshSelectionState()` re-raises every computed property (summary/hint/Can* flags) after any selection-affecting mutation.
-- `ApplyLocalization()` — pushes localized strings into the x:Bind properties (navigate-up, selection labels, header) and refreshes tile text; subscribed once from `HomePage_Loaded` via `LocalizationService.LanguageChanged` (`_languageChangedSubscribed` guard lives in the main file).
+- `RefreshSelectionState()` re-raises every computed property (summary/hint/Can* flags) after any selection-affecting mutation — since the audit pass this includes `NavigateUpAutomationName`, because arming/disarming the move-target picker repurposes the NavigateUp pill (main file) and its accessible name must follow.
+- `ApplyLocalization()` — pushes localized strings into the x:Bind properties (navigate-up, selection labels, header) and refreshes tile text; subscribed once from `HomePage_Loaded` via `LocalizationService.LanguageChanged` (`_languageChangedSubscribed` guard lives in the main file). After `RefreshSelectionState()` it also calls the main-partial `QueueSelectionActionBarReflow()` — localized summary/action labels can grow without changing the selection bar's size, so `SizeChanged` alone used to miss text-only reflow. Tile accessible names need no imperative sweep here — the add tile binds `HomeTile.AccessibleName` and file/folder activation buttons are the single named elements binding `FileName`; the `RefreshDisplay()` in this same method re-raises both property families for the new language (the visual-tree re-stamp walk was removed in the fix pass).
 - `RefreshTileVisualState()` — re-resolves computed brushes/visibility on every tile (theme change / selection toggle) since x:Bind `OneWay` bindings don't re-evaluate on their own.
+
+## Open Threads / Resume Context
+- **2026-12-17 Lane F polish (implemented here):** `ApplyLocalization()` now queues the main-partial selection-bar reflow after re-raising the localized selection strings, closing the text-only growth hole; the actual layout helper and trimming live in `HomePage.xaml.cs`/`.xaml`. Verification: WinUI x64 build 0 warnings/0 errors; filtered tests 117/117.
+- **2026-12-16 audit polish pass (implemented here):** `RefreshSelectionState` now also re-raises `NavigateUpAutomationName`. Everything else from the pass lives in the main file/XAML — see `HomePage.md`. Verification: audit filter 45/45.
+- **2026-12-16 V7 Home fix pass (resolved):** selection semantics remain file-only; the selection-mode folder-click guard lives in the main file (`FolderTile_Click`) with the armed move-target branch checked FIRST so the move workflow is intact. Accessible naming is declarative (`HomeTile.AccessibleName`) — no main-file helper involved.
 
 ## Important Notes
 - Keep this file free of XAML element assumptions beyond the named selection-bar buttons — the visual contract lives in `HomePage.xaml`.

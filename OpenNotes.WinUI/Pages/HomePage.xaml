@@ -22,11 +22,22 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="FocusVisualMargin" Value="-3"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root" Background="Transparent">
-                            <ContentPresenter/>
+                        <Border x:Name="Root" Background="Transparent"
+                                Control.IsTemplateFocusTarget="True">
+                            <!-- Padding must reach the presenter (same
+                                 Margin="{TemplateBinding Padding}" convention
+                                 the selection/breadcrumb styles use): the
+                                 file/folder activation buttons carry the
+                                 card's 6-DIP inset themselves so the whole
+                                 card interior stays clickable — a Padding
+                                 the template ignored would silently re-open
+                                 the dead ring around the activation surface. -->
+                            <ContentPresenter Margin="{TemplateBinding Padding}"/>
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
@@ -48,6 +59,8 @@
             <Setter Property="MinWidth" Value="96"/>
             <Setter Property="Padding" Value="16,0"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="FocusVisualMargin" Value="-3"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -56,7 +69,8 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{ThemeResource ThemeRadiusControl}"
-                                RenderTransformOrigin="0.5,0.5">
+                                RenderTransformOrigin="0.5,0.5"
+                                Control.IsTemplateFocusTarget="True">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="RootScale"/>
                             </Border.RenderTransform>
@@ -114,6 +128,8 @@
             <Setter Property="MinWidth" Value="96"/>
             <Setter Property="Padding" Value="16,0"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="FocusVisualMargin" Value="-3"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -122,7 +138,8 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{ThemeResource ThemeRadiusControl}"
-                                RenderTransformOrigin="0.5,0.5">
+                                RenderTransformOrigin="0.5,0.5"
+                                Control.IsTemplateFocusTarget="True">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="RootScale"/>
                             </Border.RenderTransform>
@@ -176,6 +193,8 @@
             <Setter Property="BorderBrush" Value="{ThemeResource ThemeBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="UseSystemFocusVisuals" Value="True"/>
+            <Setter Property="FocusVisualMargin" Value="-3"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -184,7 +203,8 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="{ThemeResource ThemeRadiusCard}"
-                                RenderTransformOrigin="0.5,0.5">
+                                RenderTransformOrigin="0.5,0.5"
+                                Control.IsTemplateFocusTarget="True">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="RootScale"/>
                             </Border.RenderTransform>
@@ -219,7 +239,7 @@
                                 </VisualStateGroup>
                             </VisualStateManager.VisualStateGroups>
                             <Grid>
-                                <Border x:Name="StateLayer" CornerRadius="{ThemeResource ThemeRadiusCard}" Opacity="0" IsHitTestVisible="False"/>
+                                <Border x:Name="StateLayer" CornerRadius="{ThemeResource ThemeRadiusControl}" Opacity="0" IsHitTestVisible="False"/>
                                 <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
@@ -229,20 +249,26 @@
         </Style>
 
         <DataTemplate x:Key="AddTileTemplate" x:DataType="models:HomeTile">
-            <Button Style="{StaticResource InvisibleButtonStyle}" Click="AddTile_Click" VerticalAlignment="Top"
+            <Button Style="{StaticResource InvisibleButtonStyle}" Click="AddTile_Click"
+                    Margin="20,12"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"
                     Tag="{x:Bind}"
                     controls:CursorExtensions.Hand="True"
                     AutomationProperties.AutomationId="{x:Bind AutomationId, Mode=OneWay}"
-                    AutomationProperties.Name="{x:Bind AutomationId, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}"
                     PointerEntered="TileButton_PointerEntered" PointerExited="TileButton_PointerExited"
                     Loaded="TileCard_Loaded">
                 <!-- T12-C card motion target: TileButton_PointerEntered lifts
                      this transform a couple px; TileCard_Loaded plays the
-                     staggered fade+rise entrance and wires the press settle. -->
+                     staggered fade+rise entrance and wires the press settle.
+                     The outer margin lives on the Button itself (not on its
+                     content), so the stretched activation surface fills the
+                     same card interior as the folder/file templates. -->
                 <Button.RenderTransform>
                     <TranslateTransform X="0" Y="0"/>
                 </Button.RenderTransform>
-                <Grid x:Name="AddTileContainer" Width="160" Background="Transparent" Margin="20,12">
+                <Grid x:Name="AddTileContainer" Width="160" Background="Transparent" HorizontalAlignment="Center">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
@@ -255,7 +281,11 @@
                             <Grid Width="90" Height="120">
                                 <!-- T13-B: the tile's hover/selection wash now
                                      reaches the dashed art (same TileBackground
-                                     binding the file/folder cards ride). -->
+                                     binding the file/folder cards ride). The
+                                     numeric 8 is the control-radius tier inside
+                                     the card; RadiusX/RadiusY are doubles, so
+                                     they cannot consume the CornerRadius token
+                                     directly. -->
                                 <Rectangle x:Name="BgRect" Fill="{x:Bind TileBackground, Mode=OneWay}" RadiusX="8" RadiusY="8"/>
                                 <Rectangle Stroke="{ThemeResource ThemeAccentBrush}" StrokeThickness="2" StrokeDashArray="6,4" RadiusX="8" RadiusY="8"/>
                                 <controls:LucideIcon Kind="Plus" Width="36" Height="36" Stroke="{ThemeResource ThemeAccentBrush}"
@@ -268,117 +298,224 @@
         </DataTemplate>
 
         <DataTemplate x:Key="FolderTileTemplate" x:DataType="models:HomeTile">
-            <Border x:Name="FolderTileBorder" Margin="20,12" CornerRadius="{ThemeResource ThemeRadiusCard}" Padding="0"
+            <Border x:Name="FolderTileBorder" Margin="20,12" CornerRadius="{ThemeResource ThemeRadiusCard}"
                     Background="{x:Bind TileBackground, Mode=OneWay}"
                     BorderBrush="{x:Bind TileBorderBrush, Mode=OneWay}"
                     BorderThickness="{x:Bind TileBorderThickness, Mode=OneWay}"
                     controls:CursorExtensions.Hand="True"
                     AutomationProperties.AutomationId="{x:Bind AutomationId, Mode=OneWay}"
-                    AutomationProperties.Name="{x:Bind FileName, Mode=OneWay}"
                     Tag="{x:Bind}"
                     ContextRequested="FolderTile_ContextRequested"
+                    AllowDrop="True"
+                    DragEnter="FolderTile_DragEnter"
+                    DragOver="FolderTile_DragOver"
+                    DragLeave="FolderTile_DragLeave"
+                    Drop="FolderTile_Drop"
                     PointerEntered="TileCard_PointerEntered" PointerExited="TileCard_PointerExited"
                     Loaded="TileCard_Loaded">
-                <!-- T12-C card lift target (hover −2px / entrance rise —
+                <!-- T12-C/V7 card lift target (hover −3px / entrance rise —
                      RenderTransform never disturbs the repeater layout). -->
                 <Border.RenderTransform>
                     <TranslateTransform X="0" Y="0"/>
                 </Border.RenderTransform>
-                <Grid Width="160"
-                      Background="Transparent"
-                      Tag="{x:Bind}"
-                      AllowDrop="True"
-                      DragEnter="FolderTile_DragEnter"
-                      DragOver="FolderTile_DragOver"
-                      DragLeave="FolderTile_DragLeave"
-                      Drop="FolderTile_Drop">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <Button Grid.Row="0"
-                            Style="{StaticResource InvisibleButtonStyle}"
+                <!-- V7: the 6 DIP inner inset + the 148-wide content column
+                     and 148-tall icon row rebalance the old icon whitespace
+                     into real card breathing room. Both label rows cap at
+                     140 DIP with ellipsis. Folder drop handlers intentionally
+                     live on the root Border so the inset never shrinks the
+                     card-sized drop target (children without AllowDrop are
+                     transparent to drag hit-testing, so drops over the button
+                     still land here).
+                     V7 fix pass: the inset now lives on the activation
+                     Button's own Padding and the Button stretches edge to
+                     edge, so the ENTIRE visible card — icon, labels,
+                     whitespace and the former padding ring — invokes exactly
+                     one Click. The card Border itself carries no activation
+                     handler, so nothing can double-invoke. -->
+                <Grid Background="Transparent"
+                      Tag="{x:Bind}">
+                    <Button Style="{StaticResource InvisibleButtonStyle}"
                             Click="FolderTile_Click"
                             Tag="{x:Bind}"
-                            HorizontalAlignment="Center"
+                            Padding="6"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.Name="{x:Bind FileName, Mode=OneWay}"
                             PointerEntered="TileButton_PointerEntered" PointerExited="TileButton_PointerExited">
-                        <Grid x:Name="FolderIconGrid" Width="120" Height="160" RenderTransformOrigin="0.5,0.5">
-                            <Grid.RenderTransform>
-                                <ScaleTransform ScaleX="1" ScaleY="1"/>
-                            </Grid.RenderTransform>
-                            <Viewbox Stretch="Uniform" MaxWidth="100" MaxHeight="120" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                <!-- T14-B: Fluent two-tone folder silhouette.
-                                     Back plate + tab ride FolderTabBrush, the
-                                     front plate rides FolderBodyBrush (the
-                                     user's folder color), and a FolderLineBrush
-                                     seam marks the opening. Per-folder Color
-                                     personalization still drives all three.
-                                     Stretch MUST stay None: all three Paths
-                                     share one literal 80x54 coordinate space —
-                                     Fill/Uniform would normalize each path's
-                                     own bounds to the slot (the 1.4px seam
-                                     would paint the whole icon, the front
-                                     plate would hide the tab). The −4,−6
-                                     margin centers the art: its bounds center
-                                     is (42,30) vs the slot's (40,27). -->
-                                <Grid Width="96" Height="96">
-                                    <Path Width="80" Height="54" Stretch="None" Margin="-4,-6,0,0"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          Fill="{x:Bind FolderTabBrush, Mode=OneWay}"
-                                          Data="M6,54 L6,12 Q6,6 12,6 L32,6 L40,14 L72,14 Q78,14 78,20 L78,54 Z"/>
-                                    <Path Width="80" Height="54" Stretch="None" Margin="-4,-6,0,0"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          Fill="{x:Bind FolderBodyBrush, Mode=OneWay}"
-                                          Data="M12,24 L72,24 Q78,24 78,30 L78,48 Q78,54 72,54 L12,54 Q6,54 6,48 L6,30 Q6,24 12,24 Z"/>
-                                    <Path Width="80" Height="54" Stretch="None" Margin="-4,-6,0,0"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          Stroke="{x:Bind FolderLineBrush, Mode=OneWay}" StrokeThickness="1.4"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                          Data="M10,21 L74,21"/>
-                                </Grid>
-                            </Viewbox>
+                        <!-- The activation surface owns the whole card
+                             interior, so icon, title, metadata, and internal
+                             whitespace all invoke once — matching
+                             Files/Explorer without a nested second button. -->
+                        <Grid Width="148" HorizontalAlignment="Center">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <Grid x:Name="FolderIconGrid" Grid.Row="0" Width="120" Height="148" RenderTransformOrigin="0.5,0.5" HorizontalAlignment="Center">
+                                <Grid.RenderTransform>
+                                    <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                </Grid.RenderTransform>
+                                <Viewbox Stretch="Uniform" MaxWidth="100" MaxHeight="120" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <!-- T14-B: Fluent two-tone folder silhouette.
+                                         Back plate + tab ride FolderTabBrush, the
+                                         front plate rides FolderBodyBrush (the
+                                         user's folder color), and a FolderLineBrush
+                                         seam marks the opening. Per-folder Color
+                                         personalization still drives all three.
+                                         Stretch MUST stay None: all three Paths
+                                         share one literal 80x54 coordinate space —
+                                         Fill/Uniform would normalize each path's
+                                         own bounds to the slot (the 1.4px seam
+                                         would paint the whole icon, the front
+                                         plate would hide the tab). The −4,−6
+                                         margin centers the art: its bounds center
+                                         is (42,30) vs the slot's (40,27). -->
+                                    <Grid Width="96" Height="96">
+                                        <Path Width="80" Height="54" Stretch="None" Margin="-4,-6,0,0"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Fill="{x:Bind FolderTabBrush, Mode=OneWay}"
+                                              Data="M6,54 L6,12 Q6,6 12,6 L32,6 L40,14 L72,14 Q78,14 78,20 L78,54 Z"/>
+                                        <Path Width="80" Height="54" Stretch="None" Margin="-4,-6,0,0"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Fill="{x:Bind FolderBodyBrush, Mode=OneWay}"
+                                              Data="M12,24 L72,24 Q78,24 78,30 L78,48 Q78,54 72,54 L12,54 Q6,54 6,48 L6,30 Q6,24 12,24 Z"/>
+                                        <Path Width="80" Height="54" Stretch="None" Margin="-4,-6,0,0"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Stroke="{x:Bind FolderLineBrush, Mode=OneWay}" StrokeThickness="1.4"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="M10,21 L74,21"/>
+                                    </Grid>
+                                </Viewbox>
+                            </Grid>
+
+                            <!-- Ellipsized folder names get the same tooltip
+                                 courtesy the file row already had (WPF shows
+                                 the full path on file tiles; folders have no
+                                 path, so the display name is the useful text). -->
+                            <TextBlock Grid.Row="1" Text="{x:Bind FileName, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxWidth="140"
+                                       FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource ThemeForegroundBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"
+                                       ToolTipService.ToolTip="{x:Bind FileName, Mode=OneWay}"/>
+
+                            <TextBlock Grid.Row="2" Text="{x:Bind InfoText, Mode=OneWay}" FontSize="12" MaxWidth="140" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource ThemeSubtleForegroundBrush}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                         </Grid>
                     </Button>
-
-                    <TextBlock Grid.Row="1" Text="{x:Bind FileName, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxWidth="150"
-                               FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource ThemeForegroundBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"/>
-
-                    <TextBlock Grid.Row="2" Text="{x:Bind InfoText, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource ThemeSubtleForegroundBrush}"
-                               HorizontalAlignment="Center" Margin="0,3,0,0"/>
                 </Grid>
             </Border>
         </DataTemplate>
 
         <DataTemplate x:Key="FileTileTemplate" x:DataType="models:HomeTile">
-            <Border x:Name="FileTileBorder" Margin="20,12" CornerRadius="{ThemeResource ThemeRadiusCard}" Padding="0"
+            <Border x:Name="FileTileBorder" Margin="20,12" CornerRadius="{ThemeResource ThemeRadiusCard}"
                     Background="{x:Bind TileBackground, Mode=OneWay}"
                     BorderBrush="{x:Bind TileBorderBrush, Mode=OneWay}"
                     BorderThickness="{x:Bind TileBorderThickness, Mode=OneWay}"
                     controls:CursorExtensions.Hand="True"
                     AutomationProperties.AutomationId="{x:Bind AutomationId, Mode=OneWay}"
-                    AutomationProperties.Name="{x:Bind FileName, Mode=OneWay}"
                     Tag="{x:Bind}"
                     ContextRequested="FileTile_ContextRequested"
                     PointerEntered="TileCard_PointerEntered" PointerExited="TileCard_PointerExited"
                     Loaded="TileCard_Loaded">
-                <!-- T12-C card lift target (hover −2px / entrance rise). -->
+                <!-- T12-C/V7 card lift target (hover −3px / entrance rise). -->
                 <Border.RenderTransform>
                     <TranslateTransform X="0" Y="0"/>
                 </Border.RenderTransform>
-                <Grid Width="160" Background="Transparent" Tag="{x:Bind}">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
+                <!-- V7 fix pass: same full-card activation contract as the
+                     folder tile — the Button carries the 6-DIP inset on its
+                     own Padding and stretches edge to edge, so the whole
+                     visible card invokes exactly one Click; the Border has
+                     no activation path of its own. The badge stays a
+                     non-hit-test overlay above the Button. -->
+                <Grid Background="Transparent" Tag="{x:Bind}">
+                    <Button Style="{StaticResource InvisibleButtonStyle}"
+                            Click="FileTile_Click"
+                            Padding="6"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Stretch"
+                            Tag="{x:Bind}"
+                            AutomationProperties.Name="{x:Bind FileName, Mode=OneWay}"
+                            CanDrag="True"
+                            DragStarting="FileTile_DragStarting"
+                            DropCompleted="FileTile_DropCompleted"
+                            PointerEntered="TileButton_PointerEntered" PointerExited="TileButton_PointerExited">
+                        <!-- Full-card activation surface: labels, padding and
+                             whitespace invoke the same single Button as the
+                             icon, while the badge remains a non-hit-test
+                             overlay above it. -->
+                        <Grid Width="148" HorizontalAlignment="Center">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
 
+                            <Grid x:Name="IconGrid" Grid.Row="0" Width="120" Height="148" RenderTransformOrigin="0.5,0.5" HorizontalAlignment="Center">
+                                <Grid.RenderTransform>
+                                    <ScaleTransform ScaleX="1" ScaleY="1"/>
+                                </Grid.RenderTransform>
+                                <Viewbox Stretch="Uniform" MaxWidth="90" MaxHeight="120" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <!-- T14-B: Fluent document card — a paper sheet
+                                         with a dog-eared top-right corner (the fold
+                                         flap sits in SurfaceAlt over the BorderBrush
+                                         hairline), subtle content lines, and a small
+                                         accent PDF pill. Replaces the accent-spine /
+                                         margin-strip art. Stretch MUST stay None:
+                                         sheet and fold share one literal 72x94
+                                         space (bounds center = slot center, so no
+                                         offset needed) — Fill/Uniform would
+                                         normalize each path's own bounds and blow
+                                         the 14x14 fold into a full-slot triangle. -->
+                                    <Grid Width="90" Height="120">
+                                        <Path Width="72" Height="94" Stretch="None"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Fill="{ThemeResource ThemePaperBrush}"
+                                              Stroke="{ThemeResource ThemeBorderBrush}" StrokeThickness="1"
+                                              Data="M0.5,7.5 Q0.5,0.5 7.5,0.5 L58,0.5 L71.5,14 L71.5,86.5 Q71.5,93.5 64.5,93.5 L7.5,93.5 Q0.5,93.5 0.5,86.5 Z"/>
+                                        <Path Width="72" Height="94" Stretch="None"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Fill="{ThemeResource ThemeSurfaceAltBrush}"
+                                              Stroke="{ThemeResource ThemeBorderBrush}" StrokeThickness="1"
+                                              Data="M58,0.5 L71.5,14 L58,14 Z"/>
+                                        <Grid Width="72" Height="94" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <StackPanel Margin="12,32,12,0">
+                                                <Rectangle Height="4" RadiusX="2" RadiusY="2" Opacity="0.28"
+                                                           Fill="{ThemeResource ThemeSubtleForegroundBrush}"/>
+                                                <Rectangle Height="4" RadiusX="2" RadiusY="2" Opacity="0.28" Width="34"
+                                                           HorizontalAlignment="Left" Margin="0,7,0,0"
+                                                           Fill="{ThemeResource ThemeSubtleForegroundBrush}"/>
+                                                <Rectangle Height="4" RadiusX="2" RadiusY="2" Opacity="0.28" Width="40"
+                                                           HorizontalAlignment="Left" Margin="0,7,0,0"
+                                                           Fill="{ThemeResource ThemeSubtleForegroundBrush}"/>
+                                            </StackPanel>
+                                            <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10"
+                                                    Padding="8,1" CornerRadius="{ThemeResource ThemeRadiusPill}"
+                                                    Background="{ThemeResource ThemeAccentBrush}">
+                                                <TextBlock Text="PDF" FontSize="9" FontWeight="Bold"
+                                                           Foreground="{ThemeResource ThemeSelectionForegroundBrush}"/>
+                                            </Border>
+                                        </Grid>
+                                    </Grid>
+                                </Viewbox>
+                            </Grid>
+
+                            <TextBlock Grid.Row="1" Text="{x:Bind FileName, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxWidth="140"
+                                       FontSize="13" Foreground="{ThemeResource ThemeForegroundBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"
+                                       ToolTipService.ToolTip="{x:Bind Path, Mode=OneWay}"/>
+
+                            <TextBlock Grid.Row="2" Text="{x:Bind InfoText, Mode=OneWay}" FontSize="12" MaxWidth="140" TextTrimming="CharacterEllipsis"
+                                       Foreground="{ThemeResource ThemeSubtleForegroundBrush}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                        </Grid>
+                    </Button>
+
+                    <!-- Z-order deliberately follows the Button: the badge
+                         stays visible above the full-card activation surface
+                         but remains transparent to hit testing. -->
                     <Border Width="24"
                             Height="24"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Top"
-                            Margin="0,8,10,0"
+                            Margin="0,2,4,0"
                             CornerRadius="{ThemeResource ThemeRadiusPill}"
                             BorderThickness="1"
                             IsHitTestVisible="False"
@@ -391,70 +528,6 @@
                                              HorizontalAlignment="Center" VerticalAlignment="Center"
                                              Visibility="{x:Bind CheckGlyphVisibility, Mode=OneWay}"/>
                     </Border>
-
-                    <Button Grid.Row="0" Style="{StaticResource InvisibleButtonStyle}"
-                            Click="FileTile_Click" HorizontalAlignment="Center"
-                            Tag="{x:Bind}"
-                            CanDrag="True"
-                            DragStarting="FileTile_DragStarting"
-                            DropCompleted="FileTile_DropCompleted"
-                            PointerEntered="TileButton_PointerEntered" PointerExited="TileButton_PointerExited">
-                        <Grid x:Name="IconGrid" Width="120" Height="160" RenderTransformOrigin="0.5,0.5">
-                            <Grid.RenderTransform>
-                                <ScaleTransform ScaleX="1" ScaleY="1"/>
-                            </Grid.RenderTransform>
-                            <Viewbox Stretch="Uniform" MaxWidth="90" MaxHeight="120" VerticalAlignment="Center" HorizontalAlignment="Center">
-                                <!-- T14-B: Fluent document card — a paper sheet
-                                     with a dog-eared top-right corner (the fold
-                                     flap sits in SurfaceAlt over the BorderBrush
-                                     hairline), subtle content lines, and a small
-                                     accent PDF pill. Replaces the accent-spine /
-                                     margin-strip art. Stretch MUST stay None:
-                                     sheet and fold share one literal 72x94
-                                     space (bounds center = slot center, so no
-                                     offset needed) — Fill/Uniform would
-                                     normalize each path's own bounds and blow
-                                     the 14x14 fold into a full-slot triangle. -->
-                                <Grid Width="90" Height="120">
-                                    <Path Width="72" Height="94" Stretch="None"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          Fill="{ThemeResource ThemePaperBrush}"
-                                          Stroke="{ThemeResource ThemeBorderBrush}" StrokeThickness="1"
-                                          Data="M0.5,7.5 Q0.5,0.5 7.5,0.5 L58,0.5 L71.5,14 L71.5,86.5 Q71.5,93.5 64.5,93.5 L7.5,93.5 Q0.5,93.5 0.5,86.5 Z"/>
-                                    <Path Width="72" Height="94" Stretch="None"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          Fill="{ThemeResource ThemeSurfaceAltBrush}"
-                                          Stroke="{ThemeResource ThemeBorderBrush}" StrokeThickness="1"
-                                          Data="M58,0.5 L71.5,14 L58,14 Z"/>
-                                    <Grid Width="72" Height="94" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <StackPanel Margin="12,32,12,0">
-                                            <Rectangle Height="4" RadiusX="2" RadiusY="2" Opacity="0.28"
-                                                       Fill="{ThemeResource ThemeSubtleForegroundBrush}"/>
-                                            <Rectangle Height="4" RadiusX="2" RadiusY="2" Opacity="0.28" Width="34"
-                                                       HorizontalAlignment="Left" Margin="0,7,0,0"
-                                                       Fill="{ThemeResource ThemeSubtleForegroundBrush}"/>
-                                            <Rectangle Height="4" RadiusX="2" RadiusY="2" Opacity="0.28" Width="40"
-                                                       HorizontalAlignment="Left" Margin="0,7,0,0"
-                                                       Fill="{ThemeResource ThemeSubtleForegroundBrush}"/>
-                                        </StackPanel>
-                                        <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10"
-                                                Padding="8,1" CornerRadius="{ThemeResource ThemeRadiusPill}"
-                                                Background="{ThemeResource ThemeAccentBrush}">
-                                            <TextBlock Text="PDF" FontSize="9" FontWeight="Bold"
-                                                       Foreground="{ThemeResource ThemeSelectionForegroundBrush}"/>
-                                        </Border>
-                                    </Grid>
-                                </Grid>
-                            </Viewbox>
-                        </Grid>
-                    </Button>
-
-                    <TextBlock Grid.Row="1" Text="{x:Bind FileName, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxWidth="150"
-                               FontSize="13" Foreground="{ThemeResource ThemeForegroundBrush}" HorizontalAlignment="Center" Margin="0,8,0,0"
-                               ToolTipService.ToolTip="{x:Bind Path, Mode=OneWay}"/>
-
-                    <TextBlock Grid.Row="2" Text="{x:Bind InfoText, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource ThemeSubtleForegroundBrush}"
-                               HorizontalAlignment="Center" Margin="0,3,0,0"/>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -468,7 +541,8 @@
     <Grid AllowDrop="True"
           DragOver="HomePage_DragOver"
           Drop="HomePage_Drop"
-          DragLeave="HomePage_DragLeave">
+          DragLeave="HomePage_DragLeave"
+          KeyDown="HomePage_KeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -482,23 +556,31 @@
                      the header keeps its old visual left inset (24 page
                      margin + 3 rail + 14 gap = 41). -->
                 <StackPanel Margin="41,24,24,6">
-                    <StackPanel Orientation="Horizontal"
-                                Margin="0,0,0,14"
-                                Visibility="{x:Bind BreadcrumbBarVisibility, Mode=OneWay}">
+                    <!-- A horizontal StackPanel measures the breadcrumb with
+                         infinite width, so CharacterEllipsis never engaged.
+                         The star column gives the text a real constraint while
+                         the localized Back pill keeps its natural size. -->
+                    <Grid Margin="0,0,0,14"
+                          Visibility="{x:Bind BreadcrumbBarVisibility, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
                         <Button Click="NavigateUpButton_Click"
                                 Style="{StaticResource BreadcrumbPillButtonStyle}"
                                 controls:CursorExtensions.Hand="True"
                                 Margin="0,0,10,0"
                                 AutomationProperties.AutomationId="NavigateUpButton"
-                                AutomationProperties.Name="Back">
+                                AutomationProperties.Name="{x:Bind NavigateUpAutomationName, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal">
                                 <controls:LucideIcon Kind="ArrowLeft" Width="13" Height="13" Stroke="{ThemeResource ThemeForegroundBrush}" StrokeThickness="2" VerticalAlignment="Center"/>
                                 <TextBlock Text="{x:Bind NavigateUpText, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource ThemeForegroundBrush}" Margin="6,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <TextBlock Text="{x:Bind FolderBreadcrumb, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource ThemeSubtleForegroundBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   AutomationProperties.AutomationId="FolderBreadcrumb"/>
-                    </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{x:Bind FolderBreadcrumb, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource ThemeSubtleForegroundBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="FolderBreadcrumb"
+                                   AutomationProperties.Name="{x:Bind FolderBreadcrumb, Mode=OneWay}"/>
+                    </Grid>
                     <TextBlock x:Name="HomeTitleTextBlock" Style="{ThemeResource TitleTextBlockStyle}"
                                Foreground="{ThemeResource ThemeForegroundBrush}"
                                AutomationProperties.AutomationId="HomeTitleTextBlock"/>
@@ -576,28 +658,32 @@
                                 Style="{ThemeResource AccentButtonStyle}"
                                 Content="{x:Bind EmptyStateActionText, Mode=OneWay}"
                                 Visibility="{x:Bind EmptyStateActionVisibility, Mode=OneWay}"
+                                Height="34" MinWidth="132" Padding="16,0"
+                                UseSystemFocusVisuals="True" FocusVisualMargin="-3"
                                 AutomationProperties.AutomationId="HomeEmptyStateAction"/>
                         <Button x:Name="EmptyStateClearButton"
                                 Click="EmptyStateClearSearch_Click"
                                 controls:CursorExtensions.Hand="True"
                                 Content="{x:Bind EmptyStateClearText, Mode=OneWay}"
                                 Visibility="{x:Bind EmptyStateClearVisibility, Mode=OneWay}"
+                                Height="34" MinWidth="132" Padding="16,0"
+                                UseSystemFocusVisuals="True" FocusVisualMargin="-3"
                                 AutomationProperties.AutomationId="HomeEmptyStateClearSearch"/>
                     </StackPanel>
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
 
-        <!-- T12-C: the tint now lives on an inner translucent layer so the
+        <!-- T12-C/V7: the tint lives on an inner translucent layer so the
              page reads through the Fluent drop affordance (opaque again under
-             reduce-transparency via SetDragDropOverlayVisible); the outer
-             Border keeps the id + ink hairline + pill radius and fades in
-             on DragOver. -->
+             reduce-transparency via SetDragDropOverlayVisible). The wide
+             overlay is card geometry, with the inner tint stepped down to
+             control radius inside the 2-DIP ink hairline. -->
         <Border x:Name="DragDropOverlay"
                 Grid.Row="0"
                 BorderBrush="{ThemeResource ThemeInkBrush}"
                 BorderThickness="2"
-                CornerRadius="{ThemeResource ThemeRadiusPill}"
+                CornerRadius="{ThemeResource ThemeRadiusCard}"
                 Margin="24"
                 Visibility="Collapsed"
                 IsHitTestVisible="False"
@@ -605,7 +691,7 @@
             <Grid>
                 <Border x:Name="DragDropOverlayTint"
                         Background="{ThemeResource ThemeSelectionBrush}"
-                        CornerRadius="{ThemeResource ThemeRadiusCard}"
+                        CornerRadius="{ThemeResource ThemeRadiusControl}"
                         Opacity="0.6"/>
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.85">
                     <controls:LucideIcon Kind="Import" Width="38" Height="38" Stroke="{ThemeResource ThemeInkBrush}" StrokeThickness="1.8" HorizontalAlignment="Center"/>
@@ -615,20 +701,22 @@
             </Grid>
         </Border>
 
-        <!-- T12-C: the selection bar is now a floating Fluent card (surface
-             + hairline + pill radius + ThemeShadow), matching the T12-B
-             toolbar/sidebar treatment; entering selection mode plays a short
-             fade+rise from code (PlaySelectionBarEntrance). -->
+        <!-- T12-C/V7: the selection bar is a floating Fluent card (surface
+             + hairline + card radius + ThemeShadow); wide surfaces stay on
+             card geometry while the nested action buttons keep the smaller
+             control radius. Entering selection mode plays a short fade+rise
+             from code (PlaySelectionBarEntrance). -->
         <Border x:Name="SelectionActionBar"
                 Grid.Row="1"
                 Margin="24,0,24,24"
-                Padding="18,16"
+                Padding="16,12"
                 Background="{ThemeResource ThemeSurfaceBrush}"
                 BorderBrush="{ThemeResource ThemeBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="{ThemeResource ThemeRadiusPill}"
+                CornerRadius="{ThemeResource ThemeRadiusCard}"
                 Translation="0,0,8"
                 Visibility="{x:Bind SelectionBarVisibility, Mode=OneWay}"
+                SizeChanged="SelectionActionBar_SizeChanged"
                 AutomationProperties.AutomationId="SelectionActionBar">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="SelectionBarRiseTransform" X="0" Y="0"/>
@@ -636,16 +724,24 @@
             <Border.Shadow>
                 <ThemeShadow/>
             </Border.Shadow>
-            <Grid>
+            <Grid x:Name="SelectionActionLayout">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{x:Bind SelectionSummary, Mode=OneWay}"
+                <StackPanel x:Name="SelectionSummaryPanel"
+                            VerticalAlignment="Center"
+                            Margin="0,0,16,0">
+                    <TextBlock x:Name="SelectionSummaryText"
+                               Text="{x:Bind SelectionSummary, Mode=OneWay}"
                                FontSize="15"
                                FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource ThemeForegroundBrush}"
                                AutomationProperties.AutomationId="SelectionSummary"/>
                     <TextBlock Text="{x:Bind SelectionHint, Mode=OneWay}"
@@ -656,53 +752,82 @@
                                AutomationProperties.AutomationId="SelectionHint"/>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center">
-                    <Button x:Name="SelectAllSelectionButton"
-                            Click="SelectAllSelectionButton_Click"
-                            controls:CursorExtensions.Hand="True"
-                            Style="{StaticResource SelectionActionButtonStyle}"
-                            Content="{x:Bind SelectionSelectAllText, Mode=OneWay}"
-                            IsEnabled="{x:Bind CanSelectAllTiles, Mode=OneWay}"
-                            AutomationProperties.AutomationId="SelectAllSelectionButton"/>
-                    <Button x:Name="ClearSelectionButton"
-                            Click="ClearSelectionButton_Click"
-                            controls:CursorExtensions.Hand="True"
-                            Style="{StaticResource SelectionActionButtonStyle}"
-                            Content="{x:Bind SelectionClearText, Mode=OneWay}"
-                            IsEnabled="{x:Bind HasSelectedTiles, Mode=OneWay}"
-                            AutomationProperties.AutomationId="ClearSelectionButton"/>
-                    <Button x:Name="MoveSelectionButton"
-                            Click="MoveSelectionButton_Click"
-                            controls:CursorExtensions.Hand="True"
-                            Style="{StaticResource SelectionActionButtonStyle}"
-                            Content="{x:Bind SelectionMoveText, Mode=OneWay}"
-                            IsEnabled="{x:Bind CanChooseMoveTarget, Mode=OneWay}"
-                            AutomationProperties.AutomationId="MoveSelectionButton"/>
-                    <Button x:Name="RemoveSelectionButton"
-                            Click="RemoveSelectionButton_Click"
-                            controls:CursorExtensions.Hand="True"
-                            Style="{StaticResource SelectionDangerButtonStyle}"
-                            Content="{x:Bind SelectionRemoveText, Mode=OneWay}"
-                            IsEnabled="{x:Bind HasSelectedTiles, Mode=OneWay}"
-                            AutomationProperties.AutomationId="RemoveSelectionButton"/>
-                    <Button x:Name="DeleteSelectionButton"
-                            Click="DeleteSelectionButton_Click"
-                            controls:CursorExtensions.Hand="True"
-                            Style="{StaticResource SelectionDangerButtonStyle}"
-                            Content="{x:Bind SelectionDeleteText, Mode=OneWay}"
-                            IsEnabled="{x:Bind HasSelectedTiles, Mode=OneWay}"
-                            AutomationProperties.AutomationId="DeleteSelectionButton"/>
+                <!-- Responsive hierarchy: destructive/file operations remain
+                     in a horizontal overflow strip, while Done is pinned
+                     outside that strip as the single accent/primary action.
+                     SelectionActionBar_SizeChanged moves this whole action row
+                     below the summary when the floating card becomes narrow. -->
+                <Grid x:Name="SelectionActionsPanel"
+                      Grid.Column="1"
+                      HorizontalAlignment="Right"
+                      VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <ScrollViewer x:Name="SelectionActionsScroller"
+                                  HorizontalScrollMode="Auto"
+                                  HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollMode="Disabled"
+                                  VerticalScrollBarVisibility="Disabled"
+                                  IsHorizontalScrollChainingEnabled="False"
+                                  IsVerticalScrollChainingEnabled="False">
+                        <StackPanel x:Name="SelectionActionsOverflowPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <Button x:Name="SelectAllSelectionButton"
+                                    Click="SelectAllSelectionButton_Click"
+                                    controls:CursorExtensions.Hand="True"
+                                    Style="{StaticResource SelectionActionButtonStyle}"
+                                    Content="{x:Bind SelectionSelectAllText, Mode=OneWay}"
+                                    IsEnabled="{x:Bind CanSelectAllTiles, Mode=OneWay}"
+                                    AutomationProperties.AutomationId="SelectAllSelectionButton"/>
+                            <Button x:Name="ClearSelectionButton"
+                                    Click="ClearSelectionButton_Click"
+                                    controls:CursorExtensions.Hand="True"
+                                    Style="{StaticResource SelectionActionButtonStyle}"
+                                    Content="{x:Bind SelectionClearText, Mode=OneWay}"
+                                    IsEnabled="{x:Bind HasSelectedTiles, Mode=OneWay}"
+                                    AutomationProperties.AutomationId="ClearSelectionButton"/>
+                            <Button x:Name="MoveSelectionButton"
+                                    Click="MoveSelectionButton_Click"
+                                    controls:CursorExtensions.Hand="True"
+                                    Style="{StaticResource SelectionActionButtonStyle}"
+                                    Content="{x:Bind SelectionMoveText, Mode=OneWay}"
+                                    IsEnabled="{x:Bind CanChooseMoveTarget, Mode=OneWay}"
+                                    AutomationProperties.AutomationId="MoveSelectionButton"/>
+                            <Button x:Name="RemoveSelectionButton"
+                                    Click="RemoveSelectionButton_Click"
+                                    controls:CursorExtensions.Hand="True"
+                                    Style="{StaticResource SelectionDangerButtonStyle}"
+                                    Content="{x:Bind SelectionRemoveText, Mode=OneWay}"
+                                    IsEnabled="{x:Bind HasSelectedTiles, Mode=OneWay}"
+                                    AutomationProperties.AutomationId="RemoveSelectionButton"/>
+                            <Button x:Name="DeleteSelectionButton"
+                                    Click="DeleteSelectionButton_Click"
+                                    controls:CursorExtensions.Hand="True"
+                                    Style="{StaticResource SelectionDangerButtonStyle}"
+                                    Content="{x:Bind SelectionDeleteText, Mode=OneWay}"
+                                    IsEnabled="{x:Bind HasSelectedTiles, Mode=OneWay}"
+                                    Margin="0,0,10,0"
+                                    AutomationProperties.AutomationId="DeleteSelectionButton"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
                     <Button x:Name="DoneSelectionButton"
+                            Grid.Column="1"
                             Click="DoneSelectionButton_Click"
                             controls:CursorExtensions.Hand="True"
-                            Style="{StaticResource SelectionActionButtonStyle}"
+                            Style="{ThemeResource AccentButtonStyle}"
                             Content="{x:Bind SelectionDoneText, Mode=OneWay}"
+                            Height="34"
+                            MinWidth="88"
+                            Padding="16,0"
                             Margin="0"
+                            VerticalAlignment="Center"
                             AutomationProperties.AutomationId="DoneSelectionButton"/>
-                </StackPanel>
+                </Grid>
             </Grid>
         </Border>
     </Grid>

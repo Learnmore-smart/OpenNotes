@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-motion="system">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenNotes V7 Mica Studio prototype</title>
+<link rel="stylesheet" href="winui.css">
+</head>
+<body>
+<svg class="icon-sprite" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-pen-line" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,16 L14,6 L18,10 L8,20 H4 Z M12,8 L16,12 M13,20 H21"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19,12 H5 M12,19 L5,12 L12,5"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5,12 H19 M12,5 L19,12 L12,19"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3,11 L12,3 L21,11 M5,10 V21 H19 V10 M9,21 V14 H15 V21"/></symbol>
+    <symbol id="i-file-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6,2 H14 L20,8 V22 H6 Z M14,2 V8 H20 M9,13 H17 M9,17 H17"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6,6 L18,18 M18,6 L6,18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5,12 H19 M12,5 V19"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5,12 L5.01,12 M12,12 L12.01,12 M19,12 L19.01,12"/></symbol>
+    <symbol id="i-minimize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5,12 H19"/></symbol>
+    <symbol id="i-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,11 A7,7 0 1 1 18,11 A7,7 0 1 1 4,11 M16,16 L21,21"/></symbol>
+    <symbol id="i-list-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,6 H20 M7,12 H17 M10,18 H14"/></symbol>
+    <symbol id="i-arrow-up-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8,4 V20 M4,8 L8,4 L12,8 M16,20 V4 M12,16 L16,20 L20,16"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4,12 L9,17 L20,6"/></symbol>
+    <symbol id="i-import" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12,3 V15 M8,11 L12,15 L16,11 M8,5 H4 A2,2 0 0 0 2,7 V17 A2,2 0 0 0 4,19 H20 A2,2 0 0 0 22,17 V7 A2,2 0 0 0 20,5 H16"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9,14 L4,9 L9,4 M4,9 H15 A6,6 0 0 1 15,21 H11"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15,14 L20,9 L15,4 M20,9 H9 A6,6 0 0 0 9,21 H13"/></symbol>
+    <symbol id="i-fountain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12,4 L20,12 L16,17 L5,19 L7,8 Z M12,4 L15,1 L23,9 L20,12 M5,19 L11,13 M11,13 A1.2,1.2 0 1 0 12.7,11.3 A1.2,1.2 0 0 0 11,13"/></symbol>
+    <symbol id="i-marker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5,13 L14,4 L20,10 L11,19 H5 Z M11,7 L17,13 M5,13 L11,19 M4,21 H11"/></symbol>
+    <symbol id="i-hidden-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,5 H20 V19 H4 Z M4,9 H20 M8,13 H16 M8,16 H13 M17,12 V16 M14.5,14 H19.5"/></symbol>
+    <symbol id="i-sticky" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5,3 H19 V15 L14,20 H5 Z M14,20 V15 H19 M8,8 H16 M8,11 H14"/></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7,19 L3,15 L13,5 A2,2 0 0 1 16,5 L20,9 A2,2 0 0 1 20,12 L13,19 Z M8,10 L15,17 M12,19 H21"/></symbol>
+    <symbol id="i-shapes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5,4 H12 V11 H5 Z M16,5 A4,4 0 1 1 15.99,5 M4,20 L9,13 L14,20 Z"/></symbol>
+    <symbol id="i-laser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3,12 H15 M11,8 L15,12 L11,16 M18,12 A2,2 0 1 1 17.99,12"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,15 L15,4 L20,9 L9,20 Z M11,8 L16,13 M8,11 L10,13 M5,14 L7,16"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8,4 H4 V8 M16,4 H20 V8 M20,16 V20 H16 M8,20 H4 V16 M11,4 H13 M20,11 V13 M13,20 H11 M4,13 V11"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5,5 H19 M12,5 V19 M8,19 H16"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5,3 H17 L21,7 V21 H3 V3 Z M7,3 V9 H16 V3 M7,21 V14 H17 V21"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3,12 A9,9 0 1 0 6,5 M3,4 V10 H9 M12,7 V12 L16,14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5,12 H19"/></symbol>
+    <symbol id="i-rotate-ccw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,4 V10 H10 M5,15 A8,8 0 1 0 6,7"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15,18 L9,12 L15,6"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9,18 L15,12 L9,6"/></symbol>
+    <symbol id="i-panel-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,3 H20 V21 H4 Z M9,3 V21 M15,9 L12,12 L15,15"/></symbol>
+    <symbol id="i-panel-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,3 H20 V21 H4 Z M9,3 V21 M12,9 L15,12 L12,15"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8,2 H18 A2,2 0 0 1 20,4 V18 M6,6 H16 A2,2 0 0 1 18,8 V20 A2,2 0 0 1 16,22 H6 A2,2 0 0 1 4,20 V8 A2,2 0 0 1 6,6 Z M8,11 H14 M8,15 H14"/></symbol>
+    <symbol id="i-list-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4,5 H6 M10,5 H20 M4,12 H6 M10,12 H20 M4,19 H6 M10,19 H20"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6,3 H18 V21 L12,17 L6,21 Z"/></symbol>
+  </defs>
+</svg>
+
+<main class="prototype-stage">
+  <section class="qa-bar" aria-label="Prototype controls">
+    <div class="qa-identity">
+      <strong>Mica Studio</strong>
+      <span>local visual mock</span>
+    </div>
+    <div class="qa-group" role="group" aria-label="View mode">
+      <button type="button" class="qa-button is-active" id="homeModeButton" aria-pressed="true" aria-controls="homeView" aria-label="Show Home view, shortcut Alt+1">Home <span class="shortcut">Alt+1</span></button>
+      <button type="button" class="qa-button" id="editorModeButton" aria-pressed="false" aria-controls="editorView" aria-label="Show Editor view, shortcut Alt+2">Editor <span class="shortcut">Alt+2</span></button>
+    </div>
+    <div class="qa-group" role="group" aria-label="Theme">
+      <button type="button" class="qa-button theme-choice is-active" data-theme-choice="light" aria-pressed="true">Light</button>
+      <button type="button" class="qa-button theme-choice" data-theme-choice="dark" aria-pressed="false">Dark</button>
+      <button type="button" class="qa-button theme-choice" data-theme-choice="high-contrast" aria-pressed="false">High contrast</button>
+    </div>
+    <div class="qa-group qa-editor-controls" role="group" aria-label="Editor examples">
+      <button type="button" class="qa-button" id="sidebarQaButton" aria-pressed="true" aria-expanded="true" aria-controls="documentSidebar" aria-label="Toggle expanded document sidebar, shortcut Alt+S">Sidebar</button>
+      <button type="button" class="qa-button" id="searchQaButton" aria-pressed="false" aria-expanded="false" aria-controls="searchPanel" aria-label="Toggle search panel, shortcut Alt+F">Search</button>
+      <button type="button" class="qa-button" id="toastQaButton" aria-pressed="false" aria-controls="toastExample" aria-label="Toggle toast example, shortcut Alt+T">Toast</button>
+      <button type="button" class="qa-button" id="motionQaButton" aria-pressed="false" aria-label="Simulate reduced motion, shortcut Alt+R">Reduce motion</button>
+    </div>
+  </section>
+
+  <section class="window-frame" aria-label="OpenNotes Mica Studio window mock">
+    <div class="app-window" id="appWindow" data-view="home">
+      <header class="chrome-band" aria-label="Window chrome">
+        <div class="chrome-row">
+          <div class="brand-cluster">
+            <svg class="icon brand-icon" aria-hidden="true"><use href="#i-pen-line"/></svg>
+            <span class="brand-name">OpenNotes</span>
+            <nav class="nav-cluster" aria-label="Navigation">
+              <button type="button" class="chrome-button nav-button" disabled aria-label="Back"><svg class="icon"><use href="#i-arrow-left"/></svg></button>
+              <button type="button" class="chrome-button nav-button" disabled aria-label="Forward"><svg class="icon"><use href="#i-arrow-right"/></svg></button>
+              <button type="button" class="chrome-button nav-button" id="navHomeButton" aria-label="Home" aria-current="page"><svg class="icon"><use href="#i-home"/></svg></button>
+            </nav>
+          </div>
+
+          <div class="tab-strip-region">
+            <div class="tab-strip" role="tablist" aria-label="Document tabs">
+              <div class="document-tab is-active" data-tab="field-notes" data-tab-type="pdf" role="presentation">
+                <button type="button" class="tab-select" id="tab-field-notes" role="tab" aria-selected="true" aria-label="Field notes PDF tab" tabindex="0">
+                  <svg class="icon tab-icon" aria-hidden="true"><use href="#i-file-text"/></svg>
+                  <span class="tab-title">Field notes.pdf</span>
+                </button>
+                <button type="button" class="tab-close" aria-label="Close Field notes PDF tab" tabindex="-1"><svg class="icon"><use href="#i-x"/></svg></button>
+              </div>
+              <div class="document-tab" data-tab="research-brief" data-tab-type="pdf" role="presentation">
+                <button type="button" class="tab-select" id="tab-research-brief" role="tab" aria-selected="false" aria-label="Research brief PDF tab" tabindex="-1">
+                  <svg class="icon tab-icon" aria-hidden="true"><use href="#i-file-text"/></svg>
+                  <span class="tab-title">Research brief.pdf</span>
+                </button>
+                <button type="button" class="tab-close" aria-label="Close Research brief PDF tab" tabindex="-1"><svg class="icon"><use href="#i-x"/></svg></button>
+              </div>
+              <div class="document-tab document-tab-wide" data-tab="scan" data-tab-type="pdf" role="presentation">
+                <button type="button" class="tab-select" id="tab-scan" role="tab" aria-selected="false" aria-label="Scanned workbook PDF tab" tabindex="-1">
+                  <svg class="icon tab-icon" aria-hidden="true"><use href="#i-file-text"/></svg>
+                  <span class="tab-title">Scanned workbook.pdf</span>
+                </button>
+                <button type="button" class="tab-close" aria-label="Close Scanned workbook PDF tab" tabindex="-1"><svg class="icon"><use href="#i-x"/></svg></button>
+              </div>
+            </div>
+            <span class="visually-hidden" id="tabStripStatus" role="status" aria-live="polite" aria-atomic="true"></span>
+            <button type="button" class="chrome-button new-tab-button" aria-label="New tab, shortcut Ctrl+T" aria-keyshortcuts="Control+T Meta+T"><svg class="icon"><use href="#i-plus"/></svg></button>
+          </div>
+
+          <div class="caption-cluster" role="group" aria-label="Window controls">
+            <button type="button" class="chrome-button more-button" data-toast="Window menu is visual-only in this prototype" aria-label="More options"><svg class="icon"><use href="#i-ellipsis"/></svg></button>
+            <button type="button" class="caption-button" data-toast="Minimize is visual-only in this prototype" aria-label="Minimize"><svg class="icon"><use href="#i-minimize"/></svg></button>
+            <button type="button" class="caption-button" data-toast="Maximize is visual-only in this prototype" aria-label="Maximize"><svg class="icon"><use href="#i-maximize"/></svg></button>
+            <button type="button" class="caption-button caption-close" data-toast="Window close is visual-only in this prototype" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+          </div>
+        </div>
+
+        <div class="home-toolbar" id="homeToolbar" role="group" aria-label="Home commands">
+          <label class="library-search" for="librarySearchInput">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="librarySearchInput" type="search" placeholder="Search library" autocomplete="off" aria-label="Search library" aria-controls="tileGrid homeEmptyState" aria-describedby="librarySearchStatus">
+          </label>
+          <span class="visually-hidden" id="librarySearchStatus" role="status" aria-live="polite" aria-atomic="true"></span>
+          <button type="button" class="chrome-button toolbar-command" id="selectModeButton" aria-pressed="false" aria-expanded="false" aria-controls="selectionBar">
+            <svg class="icon" aria-hidden="true"><use href="#i-list-filter"/></svg><span>Select</span>
+          </button>
+          <button type="button" class="chrome-button toolbar-command toolbar-icon-command" data-toast="Sorting is visual-only in this prototype" aria-label="Sort library">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-down"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="content-area">
+        <section class="view home-view" id="homeView" aria-labelledby="homeTitle" tabindex="-1">
+          <div class="home-scroll">
+            <header class="home-header">
+              <h1 id="homeTitle">Home</h1>
+              <p>Open or create a notebook, PDF, or folder.</p>
+            </header>
+
+            <div class="tile-grid" id="tileGrid" role="group" aria-label="Library tiles">
+              <button type="button" class="tile add-tile" data-tile-key="add-open-create" data-name="open create add import" aria-label="Open or create a document">
+                <span class="tile-art add-art" aria-hidden="true">
+                  <svg class="icon add-plus"><use href="#i-plus"/></svg>
+                </span>
+                <span class="tile-title">Open or create</span>
+                <span class="tile-meta">PDF, notebook, folder</span>
+              </button>
+
+              <button type="button" class="tile folder-tile" data-tile-key="folder-meetings" data-name="meetings folder" aria-label="Open Meetings folder">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art folder-art" aria-hidden="true">
+                  <svg viewBox="0 0 96 96" class="folder-vector" focusable="false">
+                    <path class="folder-tab" d="M6,54 L6,12 Q6,6 12,6 L32,6 L40,14 L72,14 Q78,14 78,20 L78,54 Z" transform="translate(8 14)"/>
+                    <path class="folder-body" d="M12,24 L72,24 Q78,24 78,30 L78,48 Q78,54 72,54 L12,54 Q6,54 6,48 L6,30 Q6,24 12,24 Z" transform="translate(8 14)"/>
+                    <path class="folder-seam" d="M10,21 L74,21" transform="translate(8 14)"/>
+                  </svg>
+                </span>
+                <span class="tile-title">Meetings</span>
+                <span class="tile-meta">8 items</span>
+              </button>
+
+              <button type="button" class="tile folder-tile folder-blue" data-tile-key="folder-research" data-name="research folder" aria-label="Open Research folder">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art folder-art" aria-hidden="true">
+                  <svg viewBox="0 0 96 96" class="folder-vector" focusable="false">
+                    <path class="folder-tab" d="M6,54 L6,12 Q6,6 12,6 L32,6 L40,14 L72,14 Q78,14 78,20 L78,54 Z" transform="translate(8 14)"/>
+                    <path class="folder-body" d="M12,24 L72,24 Q78,24 78,30 L78,48 Q78,54 72,54 L12,54 Q6,54 6,48 L6,30 Q6,24 12,24 Z" transform="translate(8 14)"/>
+                    <path class="folder-seam" d="M10,21 L74,21" transform="translate(8 14)"/>
+                  </svg>
+                </span>
+                <span class="tile-title">Research</span>
+                <span class="tile-meta">12 items</span>
+              </button>
+
+              <button type="button" class="tile folder-tile" data-tile-key="folder-personal" data-name="personal folder" aria-label="Open Personal folder">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art folder-art" aria-hidden="true">
+                  <svg viewBox="0 0 96 96" class="folder-vector" focusable="false">
+                    <path class="folder-tab" d="M6,54 L6,12 Q6,6 12,6 L32,6 L40,14 L72,14 Q78,14 78,20 L78,54 Z" transform="translate(8 14)"/>
+                    <path class="folder-body" d="M12,24 L72,24 Q78,24 78,30 L78,48 Q78,54 72,54 L12,54 Q6,54 6,48 L6,30 Q6,24 12,24 Z" transform="translate(8 14)"/>
+                    <path class="folder-seam" d="M10,21 L74,21" transform="translate(8 14)"/>
+                  </svg>
+                </span>
+                <span class="tile-title">Personal</span>
+                <span class="tile-meta">6 items</span>
+              </button>
+
+              <button type="button" class="tile folder-tile folder-blue" data-tile-key="folder-archive" data-name="archive folder" aria-label="Open Archive folder">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art folder-art" aria-hidden="true">
+                  <svg viewBox="0 0 96 96" class="folder-vector" focusable="false">
+                    <path class="folder-tab" d="M6,54 L6,12 Q6,6 12,6 L32,6 L40,14 L72,14 Q78,14 78,20 L78,54 Z" transform="translate(8 14)"/>
+                    <path class="folder-body" d="M12,24 L72,24 Q78,24 78,30 L78,48 Q78,54 72,54 L12,54 Q6,54 6,48 L6,30 Q6,24 12,24 Z" transform="translate(8 14)"/>
+                    <path class="folder-seam" d="M10,21 L74,21" transform="translate(8 14)"/>
+                  </svg>
+                </span>
+                <span class="tile-title">Archive</span>
+                <span class="tile-meta">21 items</span>
+              </button>
+
+              <button type="button" class="tile file-tile" data-tile-key="file-field-notes" data-name="field notes pdf notebook" data-open-editor="true" aria-label="Open Field notes PDF">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art file-art" aria-hidden="true">
+                  <svg viewBox="0 0 90 120" class="file-vector" focusable="false">
+                    <path class="sheet-outline" d="M9.5,16.5 Q9.5,9.5 16.5,9.5 L58,9.5 L80.5,32 L80.5,103.5 Q80.5,110.5 73.5,110.5 L16.5,110.5 Q9.5,110.5 9.5,103.5 Z"/>
+                    <path class="sheet-fold" d="M58,9.5 L80.5,32 L58,32 Z"/>
+                    <path class="sheet-line" d="M20,48 H70 M20,59 H54 M20,70 H62"/>
+                    <rect class="pdf-pill" x="27" y="86" width="36" height="15" rx="7.5"/>
+                    <text class="pdf-pill-text" x="45" y="97" text-anchor="middle">PDF</text>
+                  </svg>
+                </span>
+                <span class="tile-title">Field notes.pdf</span>
+                <span class="tile-meta">Notebook · 24 pages · 12/14</span>
+              </button>
+
+              <button type="button" class="tile file-tile" data-tile-key="file-research-brief" data-name="research brief pdf" data-open-editor="true" aria-label="Open Research brief PDF">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art file-art" aria-hidden="true">
+                  <svg viewBox="0 0 90 120" class="file-vector" focusable="false">
+                    <path class="sheet-outline" d="M9.5,16.5 Q9.5,9.5 16.5,9.5 L58,9.5 L80.5,32 L80.5,103.5 Q80.5,110.5 73.5,110.5 L16.5,110.5 Q9.5,110.5 9.5,103.5 Z"/>
+                    <path class="sheet-fold" d="M58,9.5 L80.5,32 L58,32 Z"/>
+                    <path class="sheet-line" d="M20,48 H70 M20,59 H54 M20,70 H62"/>
+                    <rect class="pdf-pill" x="27" y="86" width="36" height="15" rx="7.5"/>
+                    <text class="pdf-pill-text" x="45" y="97" text-anchor="middle">PDF</text>
+                  </svg>
+                </span>
+                <span class="tile-title">Research brief.pdf</span>
+                <span class="tile-meta">18 pages · 12/11</span>
+              </button>
+
+              <button type="button" class="tile file-tile" data-tile-key="file-scanned-workbook" data-name="scanned workbook pdf" data-open-editor="true" aria-label="Open Scanned workbook PDF">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art file-art" aria-hidden="true">
+                  <svg viewBox="0 0 90 120" class="file-vector" focusable="false">
+                    <path class="sheet-outline" d="M9.5,16.5 Q9.5,9.5 16.5,9.5 L58,9.5 L80.5,32 L80.5,103.5 Q80.5,110.5 73.5,110.5 L16.5,110.5 Q9.5,110.5 9.5,103.5 Z"/>
+                    <path class="sheet-fold" d="M58,9.5 L80.5,32 L58,32 Z"/>
+                    <path class="sheet-line" d="M20,48 H70 M20,59 H54 M20,70 H62"/>
+                    <rect class="pdf-pill" x="27" y="86" width="36" height="15" rx="7.5"/>
+                    <text class="pdf-pill-text" x="45" y="97" text-anchor="middle">PDF</text>
+                  </svg>
+                </span>
+                <span class="tile-title">Scanned workbook.pdf</span>
+                <span class="tile-meta">64 pages · 12/8</span>
+              </button>
+
+              <button type="button" class="tile file-tile" data-tile-key="file-lecture-notes" data-name="lecture notes pdf notebook" data-open-editor="true" aria-label="Open Lecture notes PDF">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art file-art" aria-hidden="true">
+                  <svg viewBox="0 0 90 120" class="file-vector" focusable="false">
+                    <path class="sheet-outline" d="M9.5,16.5 Q9.5,9.5 16.5,9.5 L58,9.5 L80.5,32 L80.5,103.5 Q80.5,110.5 73.5,110.5 L16.5,110.5 Q9.5,110.5 9.5,103.5 Z"/>
+                    <path class="sheet-fold" d="M58,9.5 L80.5,32 L58,32 Z"/>
+                    <path class="sheet-line" d="M20,48 H70 M20,59 H54 M20,70 H62"/>
+                    <rect class="pdf-pill" x="27" y="86" width="36" height="15" rx="7.5"/>
+                    <text class="pdf-pill-text" x="45" y="97" text-anchor="middle">PDF</text>
+                  </svg>
+                </span>
+                <span class="tile-title">Lecture notes.pdf</span>
+                <span class="tile-meta">Notebook · 31 pages · 12/7</span>
+              </button>
+
+              <button type="button" class="tile file-tile" data-tile-key="file-math-sketches" data-name="math sketches pdf notebook" data-open-editor="true" aria-label="Open Math sketches PDF">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art file-art" aria-hidden="true">
+                  <svg viewBox="0 0 90 120" class="file-vector" focusable="false">
+                    <path class="sheet-outline" d="M9.5,16.5 Q9.5,9.5 16.5,9.5 L58,9.5 L80.5,32 L80.5,103.5 Q80.5,110.5 73.5,110.5 L16.5,110.5 Q9.5,110.5 9.5,103.5 Z"/>
+                    <path class="sheet-fold" d="M58,9.5 L80.5,32 L58,32 Z"/>
+                    <path class="sheet-line" d="M20,48 H70 M20,59 H54 M20,70 H62"/>
+                    <rect class="pdf-pill" x="27" y="86" width="36" height="15" rx="7.5"/>
+                    <text class="pdf-pill-text" x="45" y="97" text-anchor="middle">PDF</text>
+                  </svg>
+                </span>
+                <span class="tile-title">Math sketches.pdf</span>
+                <span class="tile-meta">Notebook · 12 pages · 12/5</span>
+              </button>
+
+              <button type="button" class="tile file-tile" data-tile-key="file-meeting-minutes" data-name="meeting minutes pdf" data-open-editor="true" aria-label="Open Meeting minutes PDF">
+                <span class="selection-badge" aria-hidden="true"><svg class="icon"><use href="#i-check"/></svg></span>
+                <span class="tile-art file-art" aria-hidden="true">
+                  <svg viewBox="0 0 90 120" class="file-vector" focusable="false">
+                    <path class="sheet-outline" d="M9.5,16.5 Q9.5,9.5 16.5,9.5 L58,9.5 L80.5,32 L80.5,103.5 Q80.5,110.5 73.5,110.5 L16.5,110.5 Q9.5,110.5 9.5,103.5 Z"/>
+                    <path class="sheet-fold" d="M58,9.5 L80.5,32 L58,32 Z"/>
+                    <path class="sheet-line" d="M20,48 H70 M20,59 H54 M20,70 H62"/>
+                    <rect class="pdf-pill" x="27" y="86" width="36" height="15" rx="7.5"/>
+                    <text class="pdf-pill-text" x="45" y="97" text-anchor="middle">PDF</text>
+                  </svg>
+                </span>
+                <span class="tile-title">Meeting minutes.pdf</span>
+                <span class="tile-meta">9 pages · 12/3</span>
+              </button>
+            </div>
+
+            <div class="home-empty" id="homeEmptyState" hidden>
+              <div class="empty-icon-disc"><svg class="icon"><use href="#i-search"/></svg></div>
+              <h2>No matches found</h2>
+              <p>Try a different file name, or clear search to return to the full library.</p>
+              <button type="button" class="accent-button" id="clearLibrarySearchButton">Clear search</button>
+            </div>
+          </div>
+
+          <div class="drag-overlay-example" hidden aria-hidden="true">
+            <svg class="icon"><use href="#i-import"/></svg>
+            <span>Drop PDFs to add them to the library</span>
+          </div>
+
+          <div class="selection-bar" id="selectionBar" hidden role="group" aria-label="Selection commands">
+            <div class="selection-copy">
+              <strong id="selectionSummary" role="status" aria-live="polite" aria-atomic="true">0 selected</strong>
+              <span>Choose files to move, remove, or delete.</span>
+            </div>
+            <div class="selection-actions">
+              <button type="button" class="secondary-button" id="selectAllButton">Select all</button>
+              <button type="button" class="secondary-button" id="clearSelectionButton">Clear</button>
+              <button type="button" class="secondary-button" id="moveSelectionButton" data-toast="Move is visual-only in this prototype">Move</button>
+              <button type="button" class="danger-button" data-toast="Remove is visual-only in this prototype">Remove</button>
+              <button type="button" class="danger-button" data-toast="Delete is visual-only in this prototype">Delete</button>
+              <button type="button" class="secondary-button" id="doneSelectionButton">Done</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="view editor-view" id="editorView" aria-label="Editor" tabindex="-1" hidden>
+          <div class="document-scroll" id="documentScroll" tabindex="0" role="group" aria-label="Document pages">
+            <div class="pages-stack" id="pagesStack">
+              <article class="pdf-page" id="page-1" data-page="1" aria-label="Page 1 of 4">
+                <div class="pdf-inner">
+                  <header class="pdf-doc-header">
+                    <span>FIELD NOTES</span>
+                    <span>CONFIDENTIAL DRAFT</span>
+                  </header>
+                  <h2>Quarterly design review</h2>
+                  <p class="pdf-subtitle">OpenNotes shell study · annotation pass 3</p>
+                  <div class="pdf-rule"></div>
+                  <div class="pdf-columns">
+                    <div class="pdf-copy-block">
+                      <h3>1. Chrome direction</h3>
+                      <span class="text-line w92"></span>
+                      <span class="text-line w96"></span>
+                      <span class="text-line w84"></span>
+                      <span class="text-line w90"></span>
+                      <div class="pdf-highlight one"></div>
+                      <span class="text-line w95 spaced"></span>
+                      <span class="text-line w78"></span>
+                    </div>
+                    <div class="pdf-copy-block">
+                      <h3>2. Paper hierarchy</h3>
+                      <span class="text-line w88"></span>
+                      <span class="text-line w94"></span>
+                      <span class="text-line w81"></span>
+                      <span class="text-line w91"></span>
+                      <span class="text-line w69"></span>
+                    </div>
+                  </div>
+                  <svg class="ink-stroke ink-blue" viewBox="0 0 680 880" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M73,286 C126,250 171,257 211,279 C235,292 266,296 294,283"/>
+                    <path d="M88,304 C135,283 188,288 242,309"/>
+                  </svg>
+                  <svg class="ink-stroke ink-red" viewBox="0 0 680 880" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M492,174 C530,162 573,172 587,203 C600,232 575,258 534,260 C494,262 469,239 477,209 C482,190 496,179 516,174"/>
+                  </svg>
+                  <div class="sticky-note-example">
+                    <strong>Check focus states</strong>
+                    <span>Keyboard reveal must match hover.</span>
+                  </div>
+                  <footer class="pdf-footer">1 / 4</footer>
+                </div>
+              </article>
+
+              <article class="pdf-page" id="page-2" data-page="2" aria-label="Page 2 of 4">
+                <div class="pdf-inner">
+                  <header class="pdf-doc-header">
+                    <span>FIELD NOTES</span>
+                    <span>SECTION 02</span>
+                  </header>
+                  <h2>Workspace comparison</h2>
+                  <p class="pdf-subtitle">Density and elevation notes</p>
+                  <div class="pdf-rule"></div>
+                  <div class="pdf-table" aria-hidden="true">
+                    <div class="table-head">Surface</div><div class="table-head">Elevation</div><div class="table-head">Notes</div>
+                    <div>Page</div><div>z4–8</div><div>White, neutral hairline</div>
+                    <div>Side rail</div><div>Base</div><div>Docked, opaque hairline</div>
+                    <div>Toolbar</div><div>z16</div><div>Compact pill</div>
+                    <div>Flyout</div><div>z32</div><div>Opaque in contrast</div>
+                  </div>
+                  <div class="chart-card" aria-hidden="true">
+                    <span class="chart-title">Annotation density</span>
+                    <div class="chart-bars">
+                      <i style="--h:42%"></i><i style="--h:66%"></i><i style="--h:54%"></i><i style="--h:78%"></i><i style="--h:61%"></i>
+                    </div>
+                  </div>
+                  <div class="pdf-highlight two"></div>
+                  <span class="text-line w91 spaced"></span>
+                  <span class="text-line w86"></span>
+                  <span class="text-line w73"></span>
+                  <svg class="ink-stroke ink-blue page-two-mark" viewBox="0 0 680 880" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M403,594 C450,572 514,575 548,598 C573,615 566,642 526,653 C474,667 413,649 404,619 C401,608 404,600 417,592"/>
+                  </svg>
+                  <footer class="pdf-footer">2 / 4</footer>
+                </div>
+              </article>
+
+              <article class="pdf-page" id="page-3" data-page="3" aria-label="Page 3 of 4">
+                <div class="pdf-inner">
+                  <header class="pdf-doc-header">
+                    <span>FIELD NOTES</span>
+                    <span>SECTION 03</span>
+                  </header>
+                  <h2>Keyboard walkthrough</h2>
+                  <p class="pdf-subtitle">Navigation parity checklist</p>
+                  <div class="pdf-rule"></div>
+                  <ol class="pdf-list">
+                    <li>Tab strip focus exposes the close affordance.</li>
+                    <li>Toolbar toggles expose checked, hover, pressed, and focus states.</li>
+                    <li>Page jump keeps numeric entry compact and centered.</li>
+                    <li>Sidebar collapse preserves a compact expansion target.</li>
+                    <li>Search results keep page context visible.</li>
+                  </ol>
+                  <div class="callout-card">
+                    <strong>Focus order note</strong>
+                    <span>Chrome → active document surface → floating controls → side rail.</span>
+                  </div>
+                  <span class="text-line w88 spaced"></span>
+                  <span class="text-line w94"></span>
+                  <span class="text-line w76"></span>
+                  <footer class="pdf-footer">3 / 4</footer>
+                </div>
+              </article>
+
+              <article class="pdf-page" id="page-4" data-page="4" aria-label="Page 4 of 4">
+                <div class="pdf-inner">
+                  <header class="pdf-doc-header">
+                    <span>FIELD NOTES</span>
+                    <span>APPENDIX</span>
+                  </header>
+                  <h2>Motion ladder</h2>
+                  <p class="pdf-subtitle">Fast feedback · base reveals · slow spatial movement</p>
+                  <div class="pdf-rule"></div>
+                  <div class="motion-table">
+                    <div><strong>100 ms</strong><span>Hover and pressed feedback</span></div>
+                    <div><strong>167 ms</strong><span>Panels, selection reveals, toolbar entrance</span></div>
+                    <div><strong>280 ms</strong><span>Sidebar spatial movement and large overlays</span></div>
+                  </div>
+                  <span class="text-line w91 spaced"></span>
+                  <span class="text-line w84"></span>
+                  <span class="text-line w95"></span>
+                  <span class="text-line w69"></span>
+                  <footer class="pdf-footer">4 / 4</footer>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <div class="floating-toolbar" role="group" aria-label="Editor toolbar">
+            <div class="toolbar-scroll toolbar-left">
+              <div class="toolbar-group">
+                <button type="button" class="tool-button" disabled aria-label="Undo"><svg class="icon"><use href="#i-undo"/></svg></button>
+                <button type="button" class="tool-button" disabled aria-label="Redo"><svg class="icon"><use href="#i-redo"/></svg></button>
+                <div class="ink-tray" role="group" aria-label="Ink tools">
+                  <button type="button" class="tool-button tool-toggle is-checked" aria-pressed="true" aria-label="Pen"><span class="tool-icon-wrap"><svg class="icon"><use href="#i-fountain"/></svg><i class="color-dot black"></i></span></button>
+                  <button type="button" class="tool-button tool-toggle" aria-pressed="false" aria-label="Highlighter"><span class="tool-icon-wrap"><svg class="icon"><use href="#i-marker"/></svg><i class="color-dot yellow"></i></span></button>
+                </div>
+                <button type="button" class="tool-button tool-toggle" aria-pressed="false" aria-label="Hidden ink"><svg class="icon"><use href="#i-hidden-ink"/></svg></button>
+                <button type="button" class="tool-button tool-toggle" aria-pressed="false" aria-label="Sticky note"><svg class="icon"><use href="#i-sticky"/></svg></button>
+                <button type="button" class="tool-button tool-toggle" aria-pressed="false" aria-label="Eraser"><svg class="icon"><use href="#i-eraser"/></svg></button>
+                <button type="button" class="tool-button tool-toggle" aria-pressed="false" aria-label="Shapes"><svg class="icon"><use href="#i-shapes"/></svg></button>
+                <button type="button" class="tool-button tool-toggle" aria-pressed="false" aria-label="Laser pointer"><svg class="icon"><use href="#i-laser"/></svg></button>
+                <button type="button" class="tool-button tool-toggle group-start" aria-pressed="false" aria-label="Ruler"><svg class="icon"><use href="#i-ruler"/></svg></button>
+              </div>
+            </div>
+
+            <div class="page-pill" role="group" aria-label="Page navigation">
+              <button type="button" class="tool-button" id="previousPageButton" aria-label="Previous page"><svg class="icon"><use href="#i-chevron-left"/></svg></button>
+              <input id="pageNumberInput" value="1" inputmode="numeric" aria-label="Current page">
+              <span id="pageCountLabel">/ 4</span>
+              <button type="button" class="tool-button" id="nextPageButton" aria-label="Next page"><svg class="icon"><use href="#i-chevron-right"/></svg></button>
+            </div>
+
+            <div class="toolbar-scroll toolbar-right">
+              <div class="toolbar-group">
+                <button type="button" class="tool-button tool-toggle" aria-pressed="false" aria-label="Select"><svg class="icon"><use href="#i-select"/></svg></button>
+                <button type="button" class="tool-button tool-toggle group-start" aria-pressed="false" aria-label="Text"><svg class="icon"><use href="#i-type"/></svg></button>
+                <button type="button" class="tool-button" id="saveMockButton" aria-label="Save"><svg class="icon"><use href="#i-save"/></svg></button>
+                <button type="button" class="tool-button" data-toast="Version history is visual-only in this prototype" aria-label="Version history"><svg class="icon"><use href="#i-history"/></svg></button>
+                <button type="button" class="tool-button tool-toggle group-start" aria-pressed="false" aria-label="Pen-only input"><svg class="icon"><use href="#i-pen-line"/></svg></button>
+                <div class="zoom-pill" role="group" aria-label="Zoom controls">
+                  <button type="button" class="tool-button" id="zoomOutButton" aria-label="Zoom out"><svg class="icon"><use href="#i-minus"/></svg></button>
+                  <button type="button" class="zoom-label" id="zoomLabel" aria-label="Zoom percentage">100%</button>
+                  <button type="button" class="tool-button" id="zoomInButton" aria-label="Zoom in"><svg class="icon"><use href="#i-plus"/></svg></button>
+                </div>
+                <button type="button" class="tool-button" data-toast="Rotate page is visual-only in this prototype" aria-label="Rotate page"><svg class="icon"><use href="#i-rotate-ccw"/></svg></button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="document-sidebar" id="documentSidebar" aria-label="Document sidebar">
+            <div class="sidebar-header">
+              <strong id="sidebarTitle">Pages</strong>
+              <button type="button" class="tool-button" id="sidebarCollapseButton" aria-expanded="true" aria-controls="sidebarCollapsibleContent" aria-label="Collapse sidebar"><svg class="icon panel-icon-close"><use href="#i-panel-close"/></svg><svg class="icon panel-icon-open"><use href="#i-panel-open"/></svg></button>
+            </div>
+            <div class="sidebar-collapsed-hidden" id="sidebarCollapsibleContent">
+              <div class="sidebar-nav" role="tablist" aria-label="Sidebar sections">
+                <button type="button" class="sidebar-nav-button is-active" role="tab" id="sidebarPagesTab" aria-controls="sidebarPagesPanel" aria-selected="true" data-sidebar-tab="pages" aria-label="Pages" tabindex="0"><svg class="icon"><use href="#i-files"/></svg><span aria-hidden="true"></span></button>
+                <button type="button" class="sidebar-nav-button" role="tab" id="sidebarOutlineTab" aria-controls="sidebarOutlinePanel" aria-selected="false" data-sidebar-tab="outline" aria-label="Outline" tabindex="-1"><svg class="icon"><use href="#i-list-tree"/></svg><span aria-hidden="true"></span></button>
+                <button type="button" class="sidebar-nav-button" role="tab" id="sidebarBookmarksTab" aria-controls="sidebarBookmarksPanel" aria-selected="false" data-sidebar-tab="bookmarks" aria-label="Bookmarks" tabindex="-1"><svg class="icon"><use href="#i-bookmark"/></svg><span aria-hidden="true"></span></button>
+              </div>
+
+              <div class="sidebar-content">
+                <div class="sidebar-panel is-active" id="sidebarPagesPanel" data-sidebar-panel="pages" role="tabpanel" aria-labelledby="sidebarPagesTab">
+                  <button type="button" class="thumbnail-card is-active" data-page-target="1" aria-label="Go to page 1" aria-current="page">
+                    <span class="thumb-paper"><i></i><i></i><i></i></span><span>Page 1</span>
+                  </button>
+                  <button type="button" class="thumbnail-card" data-page-target="2" aria-label="Go to page 2">
+                    <span class="thumb-paper"><i></i><i></i><i></i></span><span>Page 2</span>
+                  </button>
+                  <button type="button" class="thumbnail-card" data-page-target="3" aria-label="Go to page 3">
+                    <span class="thumb-paper"><i></i><i></i><i></i></span><span>Page 3</span>
+                  </button>
+                  <button type="button" class="thumbnail-card" data-page-target="4" aria-label="Go to page 4">
+                    <span class="thumb-paper"><i></i><i></i><i></i></span><span>Page 4</span>
+                  </button>
+                </div>
+                <div class="sidebar-panel outline-panel" id="sidebarOutlinePanel" data-sidebar-panel="outline" role="tabpanel" aria-labelledby="sidebarOutlineTab" hidden>
+                  <button type="button" class="outline-row" data-page-target="1"><span>Quarterly design review</span><small>1</small></button>
+                  <button type="button" class="outline-row indent" data-page-target="2"><span>Workspace comparison</span><small>2</small></button>
+                  <button type="button" class="outline-row" data-page-target="3"><span>Keyboard walkthrough</span><small>3</small></button>
+                  <button type="button" class="outline-row indent" data-page-target="4"><span>Motion ladder</span><small>4</small></button>
+                </div>
+                <div class="sidebar-panel bookmarks-panel" id="sidebarBookmarksPanel" data-sidebar-panel="bookmarks" role="tabpanel" aria-labelledby="sidebarBookmarksTab" hidden>
+                  <button type="button" class="bookmark-toggle" aria-pressed="true"><svg class="icon"><use href="#i-bookmark"/></svg>Bookmark current page</button>
+                  <button type="button" class="outline-row bookmark-row" data-page-target="1"><span>Design review</span><small>1</small></button>
+                  <button type="button" class="outline-row bookmark-row" data-page-target="3"><span>Keyboard pass</span><small>3</small></button>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <section class="search-panel" id="searchPanel" aria-label="Document search" hidden>
+            <div class="search-input-row">
+              <label class="search-input-shell" for="documentSearchInput">
+                <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="documentSearchInput" type="search" value="annotation" aria-label="Search document" autocomplete="off" aria-controls="searchResults">
+              </label>
+              <button type="button" class="tool-button" id="closeSearchButton" aria-controls="searchPanel" aria-label="Close search"><svg class="icon"><use href="#i-x"/></svg></button>
+            </div>
+            <div class="search-results" id="searchResults" role="group" aria-label="Search results">
+              <button type="button" class="search-result is-active" aria-current="location" data-search-text="annotation pass page 1" data-page-target="1"><strong>Page 1</strong><span>…annotation pass 3, shell hierarchy and paper…</span></button>
+              <button type="button" class="search-result" data-search-text="annotation density page 2" data-page-target="2"><strong>Page 2</strong><span>…annotation density remains restrained around…</span></button>
+              <button type="button" class="search-result" data-search-text="keyboard annotation focus page 3" data-page-target="3"><strong>Page 3</strong><span>…annotation selection keyboard parity checklist…</span></button>
+            </div>
+            <p class="search-status" id="searchStatus" role="status" aria-live="polite" aria-atomic="true">Search results</p>
+          </section>
+        </section>
+
+        <div class="toast-example" id="toastExample" role="status" aria-live="polite" aria-atomic="true" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>
+          <span id="toastText">Changes saved</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="prototype-note">Static local mock for visual verification only. Shortcuts: Ctrl+T new tab, Ctrl+W close active tab, Ctrl+Shift+T reopen closed tab, Ctrl+F document search, Ctrl+S mock save in Editor, Alt+1 Home, Alt+2 Editor, Alt+3 cycle theme, Alt+T toast, Alt+S sidebar, Alt+F search, Alt+R reduced motion, Esc dismisses transient UI.</p>
+</main>
+
+<script src="winui.js"></script>
+</body>
+</html>

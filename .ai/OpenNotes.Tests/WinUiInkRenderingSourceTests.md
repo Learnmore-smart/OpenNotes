@@ -1,5 +1,5 @@
 # OpenNotes.Tests/WinUiInkRenderingSourceTests.cs
-> Last updated: 2026-09-26 (T14-A — created) | Protection: STANDARD
+> Last updated: 2026-12-17 (mouse-button input correctness contract) | Protection: STANDARD
 
 ## Purpose
 Source-contract fixture for the T14-A P0 leg: pins the ink-rendering crash
@@ -7,7 +7,9 @@ fixes and the crash-journal wiring by grepping `OpenNotes.WinUI` sources
 (uses the standard `Read`/`ProjectRoot` helper pair — resolves the solution
 root by locating `OpenNotes.WinUI/OpenNotes.WinUI.csproj`).
 
-## Coverage (5 tests)
+## Coverage (7 tests)
+- `PenOwnsCapturedStrokeUntilReleaseOrCancellation` — pen capture/manipulation-host ownership and restoration contract.
+- `MousePressesOnlyLeftButtonBeginInkInput` — the mouse left-button gate runs before pointer capture so right/middle presses remain available to context routing while pen/touch arbitration is unchanged.
 - `StrokeGeometryUsesNonzeroFillRuleSoCrossingsFillSolid` — `StrokeRenderer`
   sets `FillRule = FillRule.Nonzero` (the EvenOdd default punched holes in
   self-crossing strokes).
@@ -46,4 +48,7 @@ root by locating `OpenNotes.WinUI/OpenNotes.WinUI.csproj`).
 
 | Date | Change | Author |
 |---|---|---|
+| 2026-12-17 | Added the left-button-only mouse ink press contract. | Devin |
 | 2026-09-26 | Created for T14-A. | Devin |
+
+- 2026-11-18: Cover the parent manipulation scope and cleanup of accepted active pen gestures.

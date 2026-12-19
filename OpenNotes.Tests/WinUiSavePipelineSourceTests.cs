@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Caelum.Tests;
 
@@ -320,8 +321,17 @@ public sealed class WinUiSavePipelineSourceTests
             Assert.That(window, Does.Contain("ContinueTimedOutWindowCloseAsync"));
 
             // Tab close: prepare → FileAutoSaved toast → release → remove.
+            // The prepare wait retains the real task and classifies the
+            // timeout-boundary race by the task's own completion state
+            // (WPF parity) — a completed prepare owns the outcome, never
+            // the wait that lost the race.
             Assert.That(window, Does.Contain("private async void CloseTab(AppTab tab)"));
-            Assert.That(window, Does.Contain("PrepareForCloseAsync(timeout.Token).WaitAsync(timeout.Token)"));
+            Assert.That(window, Does.Contain("prepareTask = editor.PrepareForCloseAsync(timeout.Token)"),
+                "the tab-close prepare must retain the real task so the bounded wait can be classified");
+            Assert.That(window, Does.Contain("await prepareTask.WaitAsync(timeout.Token)"),
+                "the bounded tab-close prepare wait must observe the retained task");
+            Assert.That(window, Does.Contain("catch (OperationCanceledException) when (prepareTask.IsCompleted)"),
+                "a prepare that completed at the timeout boundary must own the outcome, not the lost wait");
             Assert.That(window, Does.Contain("ReleaseResourcesAsync()"));
             Assert.That(window, Does.Contain("RemoveTabAfterResourcesReleased(tab)"));
             Assert.That(window, Does.Contain("ContinueTimedOutTabCloseAsync("));
@@ -339,6 +349,105 @@ public sealed class WinUiSavePipelineSourceTests
             Assert.That(window, Does.Contain("private async void NavForward_Click("));
             Assert.That(window, Does.Contain("private async void NavHome_Click("));
             Assert.That(window, Does.Contain("public async void NavigateActiveTabToFile("));
+        });
+    }
+
+    [Test]
+    public void WindowCloseEscalationForceCompletesHungReleases()
+    {
+        // 2026-12-18 round-2 window-close escalation parity: a release that
+        // outlives the bounded UI wait no longer wedges the window close —
+        // the continuation receives one further full timeout budget, classifies
+        // genuine timeouts by the release task's own completion state, and a
+        // still-hung release force-completes the WINDOW close (not a tab
+        // removal) because the window is the resource boundary and every
+        // prepared editor is already saved and admission-closed.
+        string window = Read("MainWindow.xaml.cs");
+
+        int windowCloseStart = window.IndexOf("private async Task CompleteWindowCloseAsync", StringComparison.Ordinal);
+        Assert.That(windowCloseStart, Is.GreaterThanOrEqualTo(0));
+        string windowClose = SliceMethodBody(window, windowCloseStart);
+
+        int continuationStart = window.IndexOf("private async Task ContinueTimedOutWindowCloseAsync", StringComparison.Ordinal);
+        Assert.That(continuationStart, Is.GreaterThanOrEqualTo(0));
+        string continuation = SliceMethodBody(window, continuationStart);
+        int escalationTimeout = continuation.IndexOf("using var escalationTimeout = new CancellationTokenSource(CloseWorkflowTimeout);", StringComparison.Ordinal);
+        int hungReleaseCatch = continuation.IndexOf("catch (OperationCanceledException) when (!releaseTask.IsCompleted)", StringComparison.Ordinal);
+        int forceCompleteCall = hungReleaseCatch < 0 ? -1 : continuation.IndexOf("ForceCompleteHungWindowClose(preparedEditors[releaseIndex], forceCompletedEditors);", hungReleaseCatch, StringComparison.Ordinal);
+        int suffixHungCatch = forceCompleteCall < 0 ? -1 : continuation.IndexOf("catch (OperationCanceledException) when (!suffixReleaseTask.IsCompleted)", forceCompleteCall, StringComparison.Ordinal);
+        int suffixForceComplete = suffixHungCatch < 0 ? -1 : continuation.IndexOf("ForceCompleteHungWindowClose(preparedEditors[i], forceCompletedEditors);", suffixHungCatch, StringComparison.Ordinal);
+        int completionRaceCatch = IndexOfMatch(continuation, @"catch \(OperationCanceledException\)\s*\{");
+
+        int forceCompleteStart = window.IndexOf("private void ForceCompleteHungWindowClose", StringComparison.Ordinal);
+        Assert.That(forceCompleteStart, Is.GreaterThanOrEqualTo(0));
+        string forceComplete = SliceMethodBody(window, forceCompleteStart);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(windowClose, Does.Contain("_ = ContinueTimedOutWindowCloseAsync("),
+                "a timed-out window-close release must hand off to the bounded continuation");
+            Assert.That(escalationTimeout, Is.GreaterThanOrEqualTo(0),
+                "the continuation must bound its additional wait to one shared escalation budget");
+            Assert.That(hungReleaseCatch, Is.GreaterThan(escalationTimeout),
+                "the escalation must distinguish a still-hung release from a timeout-boundary completion race");
+            Assert.That(forceCompleteCall, Is.GreaterThan(hungReleaseCatch),
+                "a primary release that outlives the escalation must force-complete the window close");
+            Assert.That(suffixHungCatch, Is.GreaterThan(forceCompleteCall),
+                "suffix releases must apply the same hung-release classification");
+            Assert.That(suffixForceComplete, Is.GreaterThan(suffixHungCatch),
+                "a suffix release that outlives the escalation must force-complete the window close");
+            Assert.That(CountOccurrences(continuation, "ForceCompleteHungWindowClose("), Is.EqualTo(2),
+                "both the primary timed-out release and any suffix release wait must share the escalation endpoint");
+            Assert.That(completionRaceCatch, Is.GreaterThanOrEqualTo(0),
+                "a completion at the timeout boundary must fall through to the unfiltered race sibling");
+
+            Assert.That(forceComplete, Does.Contain("QueueWindowCloseAfterProtocol();"),
+                "window-close force completion must proceed with the close — there is no survivor tab to remove");
+            Assert.That(forceComplete, Does.Not.Contain("RemoveTabAfterResourcesReleased("),
+                "window-close force completion must not remove individual tabs — the window is the resource boundary");
+        });
+    }
+
+    [Test]
+    public void PrepareForCloseAdmitsAProvablyPersistedReleaseInFlight()
+    {
+        // 2026-12-18 round-2 transient-false-prepare fix: once a release is
+        // in flight AND close admission has completed, the prepare barrier is
+        // provably satisfied (CompleteClose is reached only after the final
+        // generation persisted, and the closed admission makes later mutation
+        // impossible). Re-running prepare there can only fail spuriously
+        // against the cancelled operation session, wedging the close forever.
+        // Pre-release states must keep the honest false path.
+        string editor = Read("Pages", "EditorPage.xaml.cs");
+
+        int prepareStart = editor.IndexOf("public Task<bool> PrepareForCloseAsync(", StringComparison.Ordinal);
+        Assert.That(prepareStart, Is.GreaterThanOrEqualTo(0));
+        int coreStart = editor.IndexOf("private async Task<bool> PrepareForCloseCoreAsync", prepareStart, StringComparison.Ordinal);
+        Assert.That(coreStart, Is.GreaterThan(prepareStart),
+            "the admission-gate slice must end at the core implementation");
+        string gate = editor.Substring(prepareStart, coreStart - prepareStart);
+        int postCleanupAdmission = gate.IndexOf("_releaseState.HasPostCleanupFailure", StringComparison.Ordinal);
+        int postCleanupTrue = postCleanupAdmission < 0 ? -1 : gate.IndexOf("return Task.FromResult(true);", postCleanupAdmission, StringComparison.Ordinal);
+        int releaseInFlightAdmission = gate.IndexOf("_releaseState.IsReleaseInFlight && _editAdmission.IsClosed", StringComparison.Ordinal);
+        int admissionTrue = releaseInFlightAdmission < 0 ? -1 : gate.IndexOf("return Task.FromResult(true);", releaseInFlightAdmission, StringComparison.Ordinal);
+        int preReleaseFalse = gate.IndexOf("!_releaseState.CanResumeInteraction", StringComparison.Ordinal);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(postCleanupAdmission, Is.GreaterThanOrEqualTo(0),
+                "a post-cleanup failure means the final generation already persisted before the irreversible boundary — the gate must recognize it");
+            Assert.That(postCleanupTrue, Is.GreaterThan(postCleanupAdmission),
+                "the post-cleanup-failure admission must report the persisted state so the close can proceed to the release retry");
+            Assert.That(releaseInFlightAdmission, Is.GreaterThanOrEqualTo(0),
+                "a provably persisted in-flight release must be recognized in the prepare admission gate");
+            Assert.That(admissionTrue, Is.GreaterThan(releaseInFlightAdmission),
+                "the in-flight-release admission must report the persisted state instead of failing lease validation");
+            Assert.That(preReleaseFalse, Is.GreaterThanOrEqualTo(0),
+                "pre-release states must keep the honest refusal path");
+            Assert.That(gate, Does.Contain("return Task.FromResult(false);"),
+                "a prepare that cannot prove completion must still refuse the close");
+            Assert.That(gate, Does.Contain("_closePreparationInFlight"),
+                "an already-running prepare must still be joined rather than duplicated");
         });
     }
 
@@ -371,6 +480,43 @@ public sealed class WinUiSavePipelineSourceTests
     }
 
     [Test]
+    public void OperationReloadAndDeferredTeardownRetireStaleOwnership()
+    {
+        string editor = Read("Pages", "EditorPage.xaml.cs");
+
+        int reloadStart = editor.IndexOf("private async Task<DocumentOperationLease> ReloadDocumentForOperationAsync", StringComparison.Ordinal);
+        Assert.That(reloadStart, Is.GreaterThanOrEqualTo(0));
+        string reload = editor.Substring(reloadStart, Math.Min(1800, editor.Length - reloadStart));
+        int staleDispose = reload.IndexOf("operationLease.Dispose();", StringComparison.Ordinal);
+        int staleReturn = reload.IndexOf("return null;", StringComparison.Ordinal);
+
+        int prepareClose = editor.IndexOf("await PrepareForCloseAsync().ConfigureAwait(true)", StringComparison.Ordinal);
+        int reattachGuard = editor.IndexOf("HasReattachedSince(attachGeneration)", prepareClose, StringComparison.Ordinal);
+        int cleanupStarted = editor.IndexOf("_releaseState.MarkCleanupStarted();", prepareClose, StringComparison.Ordinal);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(staleDispose, Is.GreaterThanOrEqualTo(0),
+                "the stale-lease early return must still retire the incoming operation lease");
+            Assert.That(staleReturn, Is.GreaterThan(staleDispose),
+                "the disposal belongs before the early null return, not only in the reload finally");
+
+            Assert.That(editor, Does.Contain("private int _attachGeneration;"));
+            Assert.That(editor, Does.Contain("Interlocked.Increment(ref _attachGeneration);"),
+                "Loaded is the re-attach signal the deferred unload path must observe");
+            Assert.That(editor, Does.Contain("DeferredTeardownAsync(Volatile.Read(ref _attachGeneration))"),
+                "deferred unload teardown captures the attach generation synchronously");
+            Assert.That(editor, Does.Contain("ReleaseResourcesAsync(attachGeneration)"),
+                "the generation must reach the destructive release boundary");
+            Assert.That(prepareClose, Is.GreaterThanOrEqualTo(0));
+            Assert.That(reattachGuard, Is.GreaterThan(prepareClose),
+                "a re-attach during the save/quiescence barrier aborts deferred release");
+            Assert.That(cleanupStarted, Is.GreaterThan(reattachGuard),
+                "the guard must run before the irreversible cleanup boundary");
+        });
+    }
+
+    [Test]
     public void SaveButtonIsWiredInXaml()
     {
         string xaml = Read("Pages", "EditorPage.xaml");
@@ -394,6 +540,52 @@ public sealed class WinUiSavePipelineSourceTests
         var wpfPath = Path.Combine(ProjectRoot(), "Services", "NavigationCloseCoordinator.cs");
         Assert.That(File.Exists(wpfPath), Is.False,
             "WPF should consume NavigationCloseCoordinator from Core");
+    }
+
+    private static int IndexOfMatch(string source, string pattern)
+    {
+        Match match = Regex.Match(source, pattern);
+        return match.Success ? match.Index : -1;
+    }
+
+    private static int CountOccurrences(string haystack, string needle)
+    {
+        int count = 0;
+        int index = 0;
+        while ((index = haystack.IndexOf(needle, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += needle.Length;
+        }
+        return count;
+    }
+
+    private static string SliceMethodBody(string source, int methodStart)
+    {
+        // Methods in this codebase are members at 8-space indentation; the
+        // body ends at the next member declaration (or the final closing
+        // braces of the class). Every accessibility modifier that can start
+        // a member is a terminator — omitting internal/protected lets one
+        // method's slice bleed into a neighbor and quietly satisfy assertions
+        // with the wrong member's text. Good enough for source-contract slicing.
+        int end = -1;
+        foreach (string terminator in new[]
+        {
+            "\n        private ",
+            "\n        public ",
+            "\n        internal ",
+            "\n        protected "
+        })
+        {
+            int candidate = source.IndexOf(terminator, methodStart + 1, StringComparison.Ordinal);
+            if (candidate >= 0 && (end < 0 || candidate < end))
+                end = candidate;
+        }
+
+        int classEnd = source.LastIndexOf('}');
+        if (end < 0)
+            end = classEnd >= 0 ? classEnd : source.Length;
+        return source.Substring(methodStart, end - methodStart);
     }
 
     private static string Read(params string[] segments)

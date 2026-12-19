@@ -1607,10 +1607,9 @@ namespace Caelum.Controls
         /// <summary>
         /// Task 24: smooths a freshly collected freehand stroke according to
         /// <see cref="StrokeSmoothingLevel"/> (0=Off, 1=Low, 2=Medium,
-        /// 3=High). Levels 1-3 replace each point with the moving average of
-        /// its w = 1/2/4 neighbours on each side (index range clamped at the
-        /// endpoints), preserving the ORIGINAL centre point's PressureFactor;
-        /// FitToCurve stays on so rendering adds the usual curve fit on top.
+        /// 3=High). Levels 1-3 average the interior positions using up to
+        /// 1, 2, or 4 neighbours per side, preserving the stroke endpoints and
+        /// each point's PressureFactor. FitToCurve stays on for rendering.
         /// Level 0 keeps the points untouched but swaps the stroke for a
         /// FitToCurve=false clone, because WPF's curve-fit rendering would
         /// otherwise smooth the visual even with smoothing "Off". The
@@ -2020,6 +2019,11 @@ namespace Caelum.Controls
             {
                 _isBarrelButtonPressed = true;
 
+                // WPF ends native inking when EditingMode changes. Keep
+                // the tool chosen at contact until the nib leaves the page.
+                if (IsCollectingNativeInk(e.StylusDevice))
+                    return;
+
                 if ((DateTime.Now - _lastBarrelButtonDownTime).TotalMilliseconds < 500)
                 {
                     if (_currentMode == CustomInkInputProcessingMode.Erasing)
@@ -2063,9 +2067,16 @@ namespace Caelum.Controls
             if (isSideButton || e.StylusButton.Name.Contains("Barrel") || e.StylusButton.Name.Contains("Side") || e.StylusButton.Name.Contains("Secondary"))
             {
                 _isBarrelButtonPressed = false;
-                SetInputMode(_currentMode);
+                if (!IsCollectingNativeInk(e.StylusDevice))
+                    SetInputMode(_currentMode);
             }
         }
+
+        private bool IsCollectingNativeInk(StylusDevice device) =>
+            device?.Captured == InkCanvas && InkCanvas.ActiveEditingMode == InkCanvasEditingMode.Ink;
+
+        internal bool IsCollectingPenInk => InkCanvas.IsStylusCaptured
+            && InkCanvas.ActiveEditingMode == InkCanvasEditingMode.Ink;
 
         /// <summary>
         /// Task 15: blocks InkCanvas native mouse inking while pen-only mode

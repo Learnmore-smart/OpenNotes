@@ -37,6 +37,7 @@ namespace Caelum.Models
         private Frame _frame;
         private bool _isActive;
         private bool _isPointerOver;
+        private bool _isKeyboardFocusWithin;
         private bool _isCloseButtonVisible = true;
 
         public string Id { get; } = Guid.NewGuid().ToString("N");
@@ -115,9 +116,9 @@ namespace Caelum.Models
         }
 
         /// <summary>
-        /// Set by the pill template's PointerEntered/Exited — drives the
-        /// hover-reveal close chrome (inactive tabs show their close button
-        /// only while hovered; the active tab always shows it).
+        /// Set by the pill template's PointerEntered/Exited — contributes the
+        /// pointer half of the close-affordance reveal predicate (keyboard
+        /// focus is the parity half; the active tab always shows it).
         /// </summary>
         public bool IsPointerOver
         {
@@ -127,6 +128,26 @@ namespace Caelum.Models
                 if (_isPointerOver == value)
                     return;
                 _isPointerOver = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CloseButtonOpacity));
+                OnPropertyChanged(nameof(CloseButtonHitTestVisible));
+            }
+        }
+
+        /// <summary>
+        /// Set by the shell's FocusManager.GettingFocus tracking — keyboard
+        /// focus anywhere inside the tab container reveals the same close
+        /// affordance pointer hover does, so an inactive tab never hides the
+        /// control the user is about to reach by keyboard.
+        /// </summary>
+        public bool IsKeyboardFocusWithin
+        {
+            get => _isKeyboardFocusWithin;
+            set
+            {
+                if (_isKeyboardFocusWithin == value)
+                    return;
+                _isKeyboardFocusWithin = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(CloseButtonOpacity));
                 OnPropertyChanged(nameof(CloseButtonHitTestVisible));
@@ -152,9 +173,13 @@ namespace Caelum.Models
 
         // ── Template-bound chrome (computed; re-raised by RefreshVisualState) ──
 
-        /// <summary>WPF truncates tab titles to 20 chars with "..." suffix.</summary>
-        public string DisplayTitle =>
-            _title != null && _title.Length > 20 ? _title.Substring(0, 17) + "..." : _title;
+        /// <summary>
+        /// Title text supplied to the template. Truncation is intentionally
+        /// visual-only: the XAML TextBlock applies character ellipsis inside
+        /// the pill's max width instead of a fixed character count that would
+        /// double-truncate localized or narrow/wide titles.
+        /// </summary>
+        public string DisplayTitle => _title;
 
         /// <summary>
         /// Fluent pill: the active tab gets the elevated surface brush so it
@@ -174,23 +199,26 @@ namespace Caelum.Models
         public FontWeight TitleFontWeight =>
             _isActive ? FontWeights.Medium : FontWeights.Normal;
 
-        /// <summary>Accent underline under the active pill (Fluent tab cue).</summary>
+        /// <summary>Accent indicator under the active pill (Fluent tab cue).</summary>
         public Visibility AccentBarVisibility =>
             _isActive ? Visibility.Visible : Visibility.Collapsed;
 
         /// <summary>
-        /// Hover-reveal close chrome: always visible on the active tab,
-        /// shown on inactive tabs only while the pointer is over the pill.
+        /// Revealed close chrome: always visible on the active tab, and shown
+        /// on inactive tabs while either pointer hover or keyboard focus is
+        /// inside the pill.
         /// </summary>
-        public double CloseButtonOpacity => _isActive || _isPointerOver ? 1 : 0;
+        public double CloseButtonOpacity =>
+            _isActive || _isPointerOver || _isKeyboardFocusWithin ? 1 : 0;
 
         /// <summary>
-        /// An opacity-0 element still hit-tests by default — without this
-        /// gate an invisible close button on an inactive, unhovered pill
-        /// could swallow a click aimed at selecting the tab.
+        /// An opacity-0 element still hit-tests and can remain keyboard-
+        /// focusable by default — without this gate an invisible close button
+        /// on an inactive, unfocused pill could swallow a click aimed at
+        /// selecting the tab or receive an invisible Enter/Space activation.
         /// </summary>
         public bool CloseButtonHitTestVisible =>
-            _isCloseButtonVisible && (_isActive || _isPointerOver);
+            _isCloseButtonVisible && (_isActive || _isPointerOver || _isKeyboardFocusWithin);
 
         public Visibility CloseButtonVisibility =>
             _isCloseButtonVisible ? Visibility.Visible : Visibility.Collapsed;

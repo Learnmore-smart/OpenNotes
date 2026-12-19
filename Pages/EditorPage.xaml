@@ -395,24 +395,28 @@
         </Style>
 
         <DataTemplate x:Key="SidebarPageItemTemplate">
-            <StackPanel Margin="2">
-                <Border CornerRadius="6" Background="{DynamicResource ThemeSurfaceBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" Margin="2" Padding="2" HorizontalAlignment="Center">
-                    <Image Width="132"
-                           Height="170"
+            <StackPanel Margin="2,3">
+                <Border x:Name="ThumbnailFrame" CornerRadius="7" Background="{DynamicResource ThemeSurfaceAltBrush}" BorderBrush="{DynamicResource ThemeBorderBrush}" BorderThickness="1" Padding="4" HorizontalAlignment="Center">
+                    <Image Width="118"
+                           Height="146"
                            Stretch="Uniform"
                            Source="{Binding Thumbnail}"
                            AutomationProperties.IsOffscreenBehavior="FromClip"/>
                 </Border>
-                <TextBlock x:Name="PageLabelText"
-                           Text="{Binding PageLabel}"
-                           HorizontalAlignment="Center"
-                           Margin="0,4,0,2"
-                           Foreground="{DynamicResource ThemeSubtleForegroundBrush}"
-                           FontSize="12"
-                           TextTrimming="CharacterEllipsis"/>
+                <StackPanel Margin="12,6,12,3" Orientation="Horizontal">
+                    <Border x:Name="PageMarker" Width="8" Height="2" CornerRadius="1" Margin="0,0,7,0"
+                            Background="{DynamicResource ThemeBorderBrush}"/>
+                    <TextBlock x:Name="PageLabelText"
+                               Text="{Binding PageLabel}"
+                               Foreground="{DynamicResource ThemeSubtleForegroundBrush}"
+                               FontSize="12"
+                               TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
             </StackPanel>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="ThumbnailFrame" Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}"/>
+                    <Setter TargetName="PageMarker" Property="Background" Value="{DynamicResource ThemeAccentBrush}"/>
                     <Setter TargetName="PageLabelText" Property="Foreground" Value="{DynamicResource ThemeAccentBrush}"/>
                     <Setter TargetName="PageLabelText" Property="FontWeight" Value="SemiBold"/>
                 </DataTrigger>
@@ -529,239 +533,146 @@
 
         <!-- Floating Toolbar -->
         <Border x:Name="ToolbarBorder" HorizontalAlignment="Center" VerticalAlignment="Top"
-                Margin="0,12,0,0" Padding="8,4" CornerRadius="14"
-                 Background="{DynamicResource ThemeToolbarBrush}"
+                Margin="0,12,0,0" Padding="5,3" CornerRadius="12"
+                Background="{DynamicResource ThemeSurfaceBrush}"
                 BorderBrush="{DynamicResource ThemeBorderBrush}"
               BorderThickness="1">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="18" ShadowDepth="5" Opacity="{DynamicResource ThemeShadowOpacity}" Color="#000"/>
             </Border.Effect>
             <Grid x:Name="ToolbarOverlayGrid">
-             <ScrollViewer x:Name="ToolbarItemsScrollViewer"
-                           HorizontalScrollBarVisibility="Auto"
-                           VerticalScrollBarVisibility="Hidden"
-                           CanContentScroll="True"
-                            AutomationProperties.AutomationId="Editor.ToolbarOverflow">
-                 <StackPanel Orientation="Horizontal" Height="42">
-                <!-- Undo -->
-                <Button x:Name="UndoButton" Click="UndoButton_Click"
-                        Style="{StaticResource UndoRedoButtonStyle}"
-                        Width="36" Height="36" Margin="1,0" IsEnabled="False"
-                        AutomationProperties.AutomationId="Editor.UndoButton">
-                    <controls:LucideIcon Kind="Undo2" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition x:Name="PageJumpReservedSpace" Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <ScrollViewer x:Name="ToolbarItemsScrollViewer" Grid.Column="0"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled" CanContentScroll="False"
+                              AutomationProperties.AutomationId="Editor.ToolbarOverflow">
+                    <StackPanel Orientation="Horizontal" Height="42" HorizontalAlignment="Right">
+                        <!-- Undo -->
+                        <Button x:Name="UndoButton" Click="UndoButton_Click"
+                                Style="{StaticResource UndoRedoButtonStyle}"
+                                Width="36" Height="36" Margin="1,0" IsEnabled="False"
+                                AutomationProperties.AutomationId="Editor.UndoButton">
+                            <controls:LucideIcon Kind="Undo2" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
 
-                <!-- Redo -->
-                <Button x:Name="RedoButton" Click="RedoButton_Click"
-                        Style="{StaticResource UndoRedoButtonStyle}"
-                        Width="36" Height="36" Margin="1,0" IsEnabled="False"
-                        AutomationProperties.AutomationId="Editor.RedoButton">
-                    <controls:LucideIcon Kind="Redo2" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
+                        <!-- Redo -->
+                        <Button x:Name="RedoButton" Click="RedoButton_Click"
+                                Style="{StaticResource UndoRedoButtonStyle}"
+                                Width="36" Height="36" Margin="1,0" IsEnabled="False"
+                                AutomationProperties.AutomationId="Editor.RedoButton">
+                            <controls:LucideIcon Kind="Redo2" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
 
-                <!-- Separator -->
-                <Border Style="{StaticResource ToolbarSeparatorStyle}"/>
+                        <!-- Separator -->
+                        <Border Style="{StaticResource ToolbarSeparatorStyle}"/>
 
-                <!-- Pen -->
-                <ToggleButton x:Name="PenToolButton" Click="PenToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.PenToolButton">
-                    <Grid Width="22" Height="22">
-                        <controls:LucideIcon x:Name="PenIcon" Kind="PenLine" Width="18" Height="18"
-                                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                        <Border x:Name="PenColorIndicator"
-                                Width="12" Height="2.5"
-                                VerticalAlignment="Bottom"
-                                CornerRadius="1.25"
-                                Background="#000000"/>
-                    </Grid>
-                </ToggleButton>
+                        <Border x:Name="InkToolsTray" CornerRadius="9" Margin="3,0,4,0" Padding="1"
+                                Background="{DynamicResource ThemeSurfaceAltBrush}" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <!-- Pen -->
+                                <ToggleButton x:Name="PenToolButton" Click="PenToolButton_Click"
+                                        Style="{StaticResource ToolbarToggleButtonStyle}"
+                                        Width="36" Height="36" Margin="1,0"
+                                        AutomationProperties.AutomationId="Editor.PenToolButton">
+                                    <Grid Width="22" Height="22">
+                                        <controls:LucideIcon x:Name="PenIcon" Kind="FountainNib" Width="18" Height="18"
+                                                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                                        <Border x:Name="PenColorIndicator"
+                                                Width="5" Height="5" HorizontalAlignment="Right"
+                                                VerticalAlignment="Bottom"
+                                                CornerRadius="2.5"
+                                                Background="#000000"/>
+                                    </Grid>
+                                </ToggleButton>
 
-                <!-- Highlighter -->
-                <ToggleButton x:Name="HighlighterToolButton" Click="HighlighterToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.HighlighterToolButton">
-                    <Grid Width="22" Height="22">
-                        <controls:LucideIcon x:Name="HighlighterIcon" Kind="Highlighter" Width="18" Height="18"
-                                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                        <Border x:Name="HighlighterColorIndicator"
-                                Width="12" Height="2.5"
-                                VerticalAlignment="Bottom"
-                                CornerRadius="1.25"
-                                Background="#8CFFFF00"/>
-                    </Grid>
-                </ToggleButton>
+                                <!-- Highlighter -->
+                                <ToggleButton x:Name="HighlighterToolButton" Click="HighlighterToolButton_Click"
+                                        Style="{StaticResource ToolbarToggleButtonStyle}"
+                                        Width="36" Height="36" Margin="1,0"
+                                        AutomationProperties.AutomationId="Editor.HighlighterToolButton">
+                                    <Grid Width="22" Height="22">
+                                        <controls:LucideIcon x:Name="HighlighterIcon" Kind="MarkerNib" Width="18" Height="18"
+                                                             Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                                        <Border x:Name="HighlighterColorIndicator"
+                                                Width="5" Height="5" HorizontalAlignment="Right"
+                                                VerticalAlignment="Bottom"
+                                                CornerRadius="2.5"
+                                                Background="#8CFFFF00"/>
+                                    </Grid>
+                                </ToggleButton>
+                            </StackPanel>
+                        </Border>
 
-                <!-- Study mode: freehand opaque mask, click to reveal briefly. -->
-                <ToggleButton x:Name="HiddenInkToolButton" Click="HiddenInkToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                         AutomationProperties.AutomationId="HiddenInkToolButton">
-                    <!-- A card/answer mark communicates covering a response and
-                         its temporary reveal without using eye semantics. -->
-                    <controls:LucideIcon x:Name="HiddenInkIcon" Kind="HiddenInkReveal" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
+                        <!-- Study mode: freehand opaque mask, click to reveal briefly. -->
+                        <ToggleButton x:Name="HiddenInkToolButton" Click="HiddenInkToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                 AutomationProperties.AutomationId="HiddenInkToolButton">
+                            <!-- A card/answer mark communicates covering a response and
+                                 its temporary reveal without using eye semantics. -->
+                            <controls:LucideIcon x:Name="HiddenInkIcon" Kind="HiddenInkReveal" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
 
-                <!-- Task 26: place a collapsible sticky-note annotation. -->
-                <ToggleButton x:Name="StickyNoteToolButton" Click="StickyNoteToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.StickyNoteToolButton">
-                    <controls:LucideIcon Kind="StickyNote" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
+                        <!-- Task 26: place a collapsible sticky-note annotation. -->
+                        <ToggleButton x:Name="StickyNoteToolButton" Click="StickyNoteToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.StickyNoteToolButton">
+                            <controls:LucideIcon Kind="StickyNote" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
 
-                <!-- Eraser -->
-                <ToggleButton x:Name="EraserToolButton" Click="EraserToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.EraserToolButton">
-                    <controls:LucideIcon x:Name="EraserIcon" Kind="Eraser" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
+                        <!-- Eraser -->
+                        <ToggleButton x:Name="EraserToolButton" Click="EraserToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.EraserToolButton">
+                            <controls:LucideIcon x:Name="EraserIcon" Kind="Eraser" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
 
-                <!-- Shape -->
-                <ToggleButton x:Name="ShapeToolButton" Click="ShapeToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.ShapeToolButton">
-                    <controls:LucideIcon x:Name="ShapeIcon" Kind="Shapes" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
+                        <!-- Shape -->
+                        <ToggleButton x:Name="ShapeToolButton" Click="ShapeToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.ShapeToolButton">
+                            <controls:LucideIcon x:Name="ShapeIcon" Kind="Shapes" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
 
-                <!-- Laser pointer (ephemeral ink that fades away; never saved) -->
-                <ToggleButton x:Name="LaserToolButton" Click="LaserToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.LaserToolButton">
-                    <controls:LucideIcon x:Name="LaserIcon" Kind="Laser" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
+                        <!-- Laser pointer (ephemeral ink that fades away; never saved) -->
+                        <ToggleButton x:Name="LaserToolButton" Click="LaserToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.LaserToolButton">
+                            <controls:LucideIcon x:Name="LaserIcon" Kind="Laser" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
 
-                <!-- Task 22: on-screen ruler toggle. Overlay only — independent
-                     of the active tool (pick Pen + ruler ON); movable/rotatable,
-                     pen strokes near its edge snap onto it. Never saved. -->
-                <ToggleButton x:Name="RulerToolButton" Click="RulerToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.RulerToolButton">
-                    <controls:LucideIcon x:Name="RulerIcon" Kind="Ruler" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
+                        <!-- Task 22: on-screen ruler toggle. Overlay only — independent
+                             of the active tool (pick Pen + ruler ON); movable/rotatable,
+                             pen strokes near its edge snap onto it. Never saved. -->
+                        <ToggleButton x:Name="RulerToolButton" Click="RulerToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.RulerToolButton">
+                            <controls:LucideIcon x:Name="RulerIcon" Kind="Ruler" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
+                    </StackPanel>
+                </ScrollViewer>
 
-                <!-- Reserve the toolbar midpoint for the centered page navigator. -->
-                <Border x:Name="PageJumpReservedSpace"
-                        Width="144"
-                        Height="36"
-                        Margin="1,0"
-                        Background="Transparent"
-                        IsHitTestVisible="False"/>
-
-                <!-- Select -->
-                <ToggleButton x:Name="SelectToolButton" Click="SelectToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.SelectToolButton">
-                    <controls:LucideIcon x:Name="SelectIcon" Kind="MousePointer2" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
-
-                <Border Style="{StaticResource ToolbarSeparatorStyle}"/>
-
-                <!-- Text -->
-                <ToggleButton x:Name="TextToolButton" Click="TextToolButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.TextToolButton">
-                    <controls:LucideIcon Kind="Type" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
-
-                <!-- Save -->
-                <Button x:Name="SavePdfButton" Click="SavePdf_Click"
-                        Style="{StaticResource ToolbarButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.SavePdfButton">
-                    <controls:LucideIcon Kind="Save" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
-
-                <!-- Version History -->
-                <Button x:Name="VersionHistoryButton" Click="VersionHistory_Click"
-                        Style="{StaticResource ToolbarButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.VersionHistoryButton">
-                    <controls:LucideIcon Kind="History" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
-
-                <!-- Separator -->
-                <Border Style="{StaticResource ToolbarSeparatorStyle}"/>
-
-                <!-- Pen-only drawing (palm rejection): only the stylus creates ink -->
-                <ToggleButton x:Name="PenOnlyButton" Click="PenOnlyButton_Click"
-                        Style="{StaticResource ToolbarToggleButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.PenOnlyButton">
-                    <controls:LucideIcon x:Name="PenOnlyIcon" Kind="PenLine" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
-                </ToggleButton>
-
-                <!-- Zoom Out -->
-                <Button x:Name="ZoomOutButton" Click="ZoomOutButton_Click"
-                        Style="{StaticResource ToolbarButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.ZoomOutButton">
-                    <controls:LucideIcon Kind="Minus" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
-
-                <!-- Zoom Percentage (click to edit) -->
-                <Grid Width="46" Height="36" Margin="0,0,0,0">
-                    <TextBlock x:Name="ZoomLabel" Text="100%" FontSize="12" Foreground="{DynamicResource ThemeForegroundBrush}"
-                               VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"
-                               MouseLeftButtonDown="ZoomLabel_MouseLeftButtonDown"
-                               Cursor="Hand"/>
-                    <TextBox x:Name="ZoomTextBox" FontSize="12" Foreground="{DynamicResource ThemeForegroundBrush}" Background="{DynamicResource ThemePaperAltBrush}"
-                             VerticalAlignment="Center" HorizontalAlignment="Center"
-                             Width="42" Height="22" TextAlignment="Center" Padding="2,1"
-                              BorderThickness="1" BorderBrush="{DynamicResource ThemeFocusBrush}"
-                             Visibility="Collapsed"
-                             KeyDown="ZoomTextBox_KeyDown"
-                             LostFocus="ZoomTextBox_LostFocus"/>
-                </Grid>
-
-                <!-- Zoom In -->
-                <Button x:Name="ZoomInButton" Click="ZoomInButton_Click"
-                        Style="{StaticResource ToolbarButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.ZoomInButton">
-                    <controls:LucideIcon Kind="Plus" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
-                <Button x:Name="RotatePageButton" Click="RotateCurrentPage_Click"
-                        Style="{StaticResource ToolbarButtonStyle}"
-                        Width="36" Height="36" Margin="1,0"
-                        AutomationProperties.AutomationId="Editor.RotatePageButton">
-                    <controls:LucideIcon Kind="RotateCcw" Width="18" Height="18"
-                                         Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                </Button>
-
-                 </StackPanel>
-             </ScrollViewer>
-
-                <!-- The editable, one-based page navigator stays centered even
-                     when toolbar actions are added, removed, or scrolled. -->
-                <Border x:Name="CenteredPageJumpHost"
+                <Border x:Name="CenteredPageJumpHost" Grid.Column="1" Margin="3,0"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         MinHeight="34"
-                        Panel.ZIndex="1"
                         Background="{DynamicResource ThemeSurfaceAltBrush}"
                         BorderBrush="{DynamicResource ThemeBorderBrush}"
                         BorderThickness="1"
@@ -802,6 +713,7 @@
                                          MinHeight="32"
                                          Text="1"
                                          TextAlignment="Center"
+                                         VerticalContentAlignment="Center"
                                          Padding="2,0"
                                          FocusVisualStyle="{StaticResource ToolbarFocusVisualStyle}"
                                          CaretBrush="{DynamicResource ThemeAccentBrush}"
@@ -837,6 +749,102 @@
                                    IsHitTestVisible="False"/>
                     </Grid>
                 </Border>
+
+                <ScrollViewer Grid.Column="2"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled" CanContentScroll="False">
+                    <StackPanel Orientation="Horizontal" Height="42">
+                        <!-- Select -->
+                        <ToggleButton x:Name="SelectToolButton" Click="SelectToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.SelectToolButton">
+                            <controls:LucideIcon x:Name="SelectIcon" Kind="SelectionMarquee" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
+
+                        <Border Style="{StaticResource ToolbarSeparatorStyle}"/>
+
+                        <!-- Text -->
+                        <ToggleButton x:Name="TextToolButton" Click="TextToolButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.TextToolButton">
+                            <controls:LucideIcon Kind="Type" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
+
+                        <!-- Save -->
+                        <Button x:Name="SavePdfButton" Click="SavePdf_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.SavePdfButton">
+                            <controls:LucideIcon Kind="Save" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+
+                        <!-- Version History -->
+                        <Button x:Name="VersionHistoryButton" Click="VersionHistory_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.VersionHistoryButton">
+                            <controls:LucideIcon Kind="History" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+
+                        <!-- Separator -->
+                        <Border Style="{StaticResource ToolbarSeparatorStyle}"/>
+
+                        <!-- Pen-only drawing (palm rejection): only the stylus creates ink -->
+                        <ToggleButton x:Name="PenOnlyButton" Click="PenOnlyButton_Click"
+                                Style="{StaticResource ToolbarToggleButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.PenOnlyButton">
+                            <controls:LucideIcon x:Name="PenOnlyIcon" Kind="PenLine" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                        </ToggleButton>
+
+                        <!-- Zoom Out -->
+                        <Button x:Name="ZoomOutButton" Click="ZoomOutButton_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.ZoomOutButton">
+                            <controls:LucideIcon Kind="Minus" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+
+                        <!-- Zoom Percentage (click to edit) -->
+                        <Grid Width="46" Height="36" Margin="0,0,0,0">
+                            <TextBlock x:Name="ZoomLabel" Text="100%" FontSize="12" Foreground="{DynamicResource ThemeForegroundBrush}"
+                                       VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"
+                                       MouseLeftButtonDown="ZoomLabel_MouseLeftButtonDown"
+                                       Cursor="Hand"/>
+                            <TextBox x:Name="ZoomTextBox" FontSize="12" Foreground="{DynamicResource ThemeForegroundBrush}" Background="{DynamicResource ThemePaperAltBrush}"
+                                     VerticalAlignment="Center" HorizontalAlignment="Center"
+                                     Width="42" Height="22" TextAlignment="Center" Padding="2,1"
+                                      BorderThickness="1" BorderBrush="{DynamicResource ThemeFocusBrush}"
+                                     Visibility="Collapsed"
+                                     KeyDown="ZoomTextBox_KeyDown"
+                                     LostFocus="ZoomTextBox_LostFocus"/>
+                        </Grid>
+
+                        <!-- Zoom In -->
+                        <Button x:Name="ZoomInButton" Click="ZoomInButton_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.ZoomInButton">
+                            <controls:LucideIcon Kind="Plus" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                        <Button x:Name="RotatePageButton" Click="RotateCurrentPage_Click"
+                                Style="{StaticResource ToolbarButtonStyle}"
+                                Width="36" Height="36" Margin="1,0"
+                                AutomationProperties.AutomationId="Editor.RotatePageButton">
+                            <controls:LucideIcon Kind="RotateCcw" Width="18" Height="18"
+                                                 Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </Button>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
         </Border>
 
@@ -849,7 +857,7 @@
                 VerticalAlignment="Stretch"
                 Margin="12,70,0,12"
                 Width="184"
-                Background="{DynamicResource ThemeSidebarBrush}"
+                Background="{DynamicResource ThemeSurfaceBrush}"
                 BorderBrush="{DynamicResource ThemeBorderBrush}"
                 BorderThickness="1,1,0,1"
                 CornerRadius="12"
@@ -869,8 +877,8 @@
                     <TextBlock x:Name="SidebarTitleLabel"
                                Grid.Column="0"
                                Text=""
-                               Foreground="{DynamicResource ThemeSubtleForegroundBrush}"
-                               FontSize="11"
+                               Foreground="{DynamicResource ThemeForegroundBrush}"
+                               FontSize="14"
                                FontWeight="SemiBold"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
@@ -902,7 +910,7 @@
                             AutomationProperties.AutomationId="Editor.Sidebar.Pages">
                         <StackPanel HorizontalAlignment="Center">
                             <controls:LucideIcon Kind="Files" Width="17" Height="17" Stroke="{DynamicResource ThemeForegroundBrush}"/>
-                            <TextBlock x:Name="SidebarPagesLabel" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="SidebarPagesLabel" Visibility="Collapsed" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="SidebarOutlineButton"
@@ -911,7 +919,7 @@
                             AutomationProperties.AutomationId="Editor.Sidebar.Outline">
                         <StackPanel HorizontalAlignment="Center">
                             <controls:LucideIcon Kind="ListTree" Width="17" Height="17" Stroke="{DynamicResource ThemeForegroundBrush}"/>
-                            <TextBlock x:Name="SidebarOutlineLabel" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="SidebarOutlineLabel" Visibility="Collapsed" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="SidebarBookmarksButton"
@@ -920,7 +928,7 @@
                             AutomationProperties.AutomationId="Editor.Sidebar.Bookmarks">
                         <StackPanel HorizontalAlignment="Center">
                             <controls:LucideIcon Kind="Bookmark" Width="17" Height="17" Stroke="{DynamicResource ThemeForegroundBrush}"/>
-                            <TextBlock x:Name="SidebarBookmarksLabel" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="SidebarBookmarksLabel" Visibility="Collapsed" Margin="0,3,0,0" FontSize="10" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
                     </Button>
                 </UniformGrid>

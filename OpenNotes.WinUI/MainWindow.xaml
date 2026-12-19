@@ -21,13 +21,16 @@
         workspace.
 
         One unified chrome row (Windows Terminal/Files style): brand + nav
-        cluster on the left, the tab strip + NewTabButton filling the
-        middle, MoreButton + caption buttons on the right. AppTitleBar is
-        the SetTitleBar drag surface spanning the row; interactive children
-        are automatically carved out of the caption rect by the
-        framework's passthrough handling, so every control stays clickable
-        while the empty band space drags the window (double-click
-        maximize + system menu come free with the real caption rect).
+        cluster on the left, the tab strip in the middle with NewTabButton
+        pinned outside its overflow scroll lane, MoreButton + caption
+        buttons on the right. AppTitleBar is the SetTitleBar drag surface
+        spanning the row; interactive children are automatically carved out
+        of the caption rect by the framework's passthrough handling, so
+        every control stays clickable while unused band space drags the
+        window (double-click maximize + system menu come free with the real
+        caption rect). The scrolling strip is left-hugging rather than a
+        transparent full-width input sponge, preserving that empty drag
+        surface whenever the pills do not fill the middle lane.
         HomeToolbarPanel keeps its own chrome-band row under the chrome
         row, visible only while the active tab hosts HomePage.
     -->
@@ -47,6 +50,8 @@
                 <Setter Property="Height" Value="32"/>
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="Foreground" Value="{ThemeResource ThemeSubtleForegroundBrush}"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="FocusVisualMargin" Value="-3"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -54,10 +59,10 @@
                                 <VisualStateManager.VisualStateGroups>
                                     <VisualStateGroup x:Name="CommonStates">
                                         <VisualStateGroup.Transitions>
-                                            <VisualTransition To="PointerOver" GeneratedDuration="0:0:0.15"/>
-                                            <VisualTransition To="Normal" GeneratedDuration="0:0:0.15"/>
-                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.08"/>
-                                            <VisualTransition To="Disabled" GeneratedDuration="0:0:0.15"/>
+                                            <VisualTransition To="PointerOver" GeneratedDuration="0:0:0.12"/>
+                                            <VisualTransition To="Normal" GeneratedDuration="0:0:0.12"/>
+                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.07"/>
+                                            <VisualTransition To="Disabled" GeneratedDuration="0:0:0.12"/>
                                         </VisualStateGroup.Transitions>
                                         <VisualState x:Name="Normal"/>
                                         <VisualState x:Name="PointerOver">
@@ -74,7 +79,7 @@
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
                                             <VisualState.Setters>
-                                                <Setter Target="Root.Opacity" Value="0.3"/>
+                                                <Setter Target="Root.Opacity" Value="0.55"/>
                                             </VisualState.Setters>
                                         </VisualState>
                                     </VisualStateGroup>
@@ -95,6 +100,8 @@
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="BorderThickness" Value="0"/>
                 <Setter Property="Padding" Value="0"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="FocusVisualMargin" Value="-3"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -102,9 +109,10 @@
                                 <VisualStateManager.VisualStateGroups>
                                     <VisualStateGroup x:Name="CommonStates">
                                         <VisualStateGroup.Transitions>
-                                            <VisualTransition To="PointerOver" GeneratedDuration="0:0:0.1"/>
-                                            <VisualTransition To="Normal" GeneratedDuration="0:0:0.1"/>
-                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.06"/>
+                                            <VisualTransition To="PointerOver" GeneratedDuration="0:0:0.12"/>
+                                            <VisualTransition To="Normal" GeneratedDuration="0:0:0.12"/>
+                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.07"/>
+                                            <VisualTransition To="Disabled" GeneratedDuration="0:0:0.12"/>
                                         </VisualStateGroup.Transitions>
                                         <VisualState x:Name="Normal"/>
                                         <VisualState x:Name="PointerOver">
@@ -121,7 +129,7 @@
                                         </VisualState>
                                         <VisualState x:Name="Disabled">
                                             <VisualState.Setters>
-                                                <Setter Target="Root.Opacity" Value="0.3"/>
+                                                <Setter Target="Root.Opacity" Value="0.55"/>
                                             </VisualState.Setters>
                                         </VisualState>
                                     </VisualStateGroup>
@@ -145,6 +153,8 @@
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="Foreground" Value="{ThemeResource ThemeSubtleForegroundBrush}"/>
                 <Setter Property="VerticalAlignment" Value="Stretch"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="FocusVisualMargin" Value="2"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -154,7 +164,7 @@
                                         <VisualStateGroup.Transitions>
                                             <VisualTransition To="PointerOver" GeneratedDuration="0:0:0.12"/>
                                             <VisualTransition To="Normal" GeneratedDuration="0:0:0.12"/>
-                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.08"/>
+                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.07"/>
                                             <VisualTransition To="Disabled" GeneratedDuration="0:0:0.12"/>
                                         </VisualStateGroup.Transitions>
                                         <VisualState x:Name="Normal"/>
@@ -192,6 +202,8 @@
                  hover/pressed; the top-right radius matches the rounded
                  window corner. -->
             <Style x:Key="CloseButtonStyle" TargetType="Button" BasedOn="{StaticResource TitleBarButtonStyle}">
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="FocusVisualMargin" Value="2"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
@@ -201,7 +213,8 @@
                                         <VisualStateGroup.Transitions>
                                             <VisualTransition To="PointerOver" GeneratedDuration="0:0:0.12"/>
                                             <VisualTransition To="Normal" GeneratedDuration="0:0:0.12"/>
-                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.08"/>
+                                            <VisualTransition To="Pressed" GeneratedDuration="0:0:0.07"/>
+                                            <VisualTransition To="Disabled" GeneratedDuration="0:0:0.12"/>
                                         </VisualStateGroup.Transitions>
                                         <VisualState x:Name="Normal"/>
                                         <VisualState x:Name="PointerOver">
@@ -245,6 +258,8 @@
                 <Setter Property="Padding" Value="0"/>
                 <Setter Property="Margin" Value="0"/>
                 <Setter Property="TabNavigation" Value="Local"/>
+                <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                <Setter Property="FocusVisualMargin" Value="1"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListViewItem">
@@ -262,7 +277,7 @@
                  press scale run from code-behind so they honor
                  WinUiThemeService.ShouldAnimate/ThemeAnimationDuration. -->
             <DataTemplate x:Key="TabItemTemplate" x:DataType="models:AppTab">
-                <Border Height="32" MinWidth="90" CornerRadius="{ThemeResource ThemeRadiusControl}" Margin="0,0,4,0"
+                <Border Height="32" MinWidth="96" MaxWidth="200" CornerRadius="{ThemeResource ThemeRadiusControl}" Margin="0,0,4,0"
                         controls:CursorExtensions.Hand="True"
                         BorderThickness="1"
                         Background="{x:Bind TabBackground, Mode=OneWay}"
@@ -274,6 +289,7 @@
                         PointerPressed="TabItem_PointerPressed"
                         PointerReleased="TabItem_PointerReleased"
                         PointerCaptureLost="TabItem_PointerCaptureLost"
+                        PointerWheelChanged="TabStrip_PointerWheelChanged"
                         PointerEntered="TabItem_PointerEntered"
                         PointerExited="TabItem_PointerExited">
                     <Border.RenderTransform>
@@ -293,7 +309,7 @@
                                        Foreground="{x:Bind TabForeground, Mode=OneWay}"/>
                             <Button x:Name="TabCloseButton" Width="24" Height="24" Padding="0"
                                     Style="{StaticResource TabCloseButtonStyle}"
-                                    VerticalAlignment="Center"
+                                    VerticalAlignment="Center" Margin="4,0,0,0"
                                     Visibility="{x:Bind CloseButtonVisibility, Mode=OneWay}"
                                     Opacity="{x:Bind CloseButtonOpacity, Mode=OneWay}"
                                     IsHitTestVisible="{x:Bind CloseButtonHitTestVisible, Mode=OneWay}"
@@ -308,8 +324,8 @@
                                                      Stroke="{x:Bind TabForeground, Mode=OneWay}"/>
                             </Button>
                         </StackPanel>
-                        <Border Background="{ThemeResource ThemeAccentBrush}" Height="2" CornerRadius="1"
-                                VerticalAlignment="Bottom" Margin="8,0,8,2"
+                        <Border Background="{ThemeResource ThemeAccentBrush}" Width="24" Height="2" CornerRadius="1"
+                                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"
                                 Visibility="{x:Bind AccentBarVisibility, Mode=OneWay}"/>
                     </Grid>
                 </Border>
@@ -378,55 +394,61 @@
                         </Button>
                     </StackPanel>
 
-                    <!-- Tab strip filling the middle column. The ScrollViewer
-                         hugs the content (HorizontalAlignment=Left) so the
-                         remaining column space stays part of the drag
-                         region; once the pills overflow it scrolls
-                         horizontally. -->
+                    <!-- Tab strip filling the middle column. ONLY the pills
+                         live inside the ScrollViewer: the + button is pinned
+                         outside the scrolling lane so overflow can never push
+                         it off-screen. The ScrollViewer still hugs the pill
+                         content (HorizontalAlignment=Left), leaving the unused
+                         middle space on AppTitleBar as the caption drag
+                         surface; wheel input over the pills/lane is mapped to
+                         the horizontal offset in code-behind. -->
                     <Grid Grid.Column="1" Margin="8,0">
-                        <ScrollViewer VerticalAlignment="Stretch" HorizontalAlignment="Left"
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MinWidth="0"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ScrollViewer x:Name="TabStripScroller" Grid.Column="0"
+                                      VerticalAlignment="Stretch" HorizontalAlignment="Left"
                                       HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
-                                      HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <ListView x:Name="TabStrip"
-                                          ItemsSource="{x:Bind _tabs, Mode=OneTime}"
-                                          SelectionMode="Single"
-                                          CanDragItems="True"
-                                          AllowDrop="True"
-                                          CanReorderItems="True"
-                                          IsItemClickEnabled="True"
-                                          VerticalAlignment="Center"
-                                          ItemTemplate="{StaticResource TabItemTemplate}"
-                                          ItemContainerStyle="{StaticResource TabListViewItemStyle}"
-                                          ScrollViewer.HorizontalScrollMode="Disabled"
-                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                          ScrollViewer.VerticalScrollMode="Disabled"
-                                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                          SelectionChanged="TabStrip_SelectionChanged"
-                                          DragItemsStarting="TabStrip_DragItemsStarting"
-                                          DragItemsCompleted="TabStrip_DragItemsCompleted"
-                                          AutomationProperties.AutomationId="TabStrip">
-                                    <ListView.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <ItemsStackPanel Orientation="Horizontal"/>
-                                        </ItemsPanelTemplate>
-                                    </ListView.ItemsPanel>
-                                    <ListView.ItemContainerTransitions>
-                                        <TransitionCollection>
-                                            <AddDeleteThemeTransition/>
-                                            <RepositionThemeTransition/>
-                                            <ContentThemeTransition/>
-                                        </TransitionCollection>
-                                    </ListView.ItemContainerTransitions>
-                                </ListView>
-                                <Button x:Name="NewTabButton" Click="NewTab_Click" Style="{StaticResource NavButtonStyle}"
-                                        controls:CursorExtensions.Hand="True"
-                                        VerticalAlignment="Center" Width="32" Height="32" Margin="4,0,0,0"
-                                        AutomationProperties.AutomationId="NewTabButton" AutomationProperties.Name="New tab">
-                                    <controls:LucideIcon Kind="Plus" Width="15" Height="15" Stroke="{ThemeResource ThemeSubtleForegroundBrush}"/>
-                                </Button>
-                            </StackPanel>
+                                      HorizontalScrollMode="Auto" VerticalScrollMode="Disabled"
+                                      PointerWheelChanged="TabStrip_PointerWheelChanged">
+                            <ListView x:Name="TabStrip"
+                                      ItemsSource="{x:Bind _tabs, Mode=OneTime}"
+                                      SelectionMode="Single"
+                                      CanDragItems="True"
+                                      AllowDrop="True"
+                                      CanReorderItems="True"
+                                      IsItemClickEnabled="True"
+                                      VerticalAlignment="Center"
+                                      ItemTemplate="{StaticResource TabItemTemplate}"
+                                      ItemContainerStyle="{StaticResource TabListViewItemStyle}"
+                                      ScrollViewer.HorizontalScrollMode="Disabled"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                      ScrollViewer.VerticalScrollMode="Disabled"
+                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                      SelectionChanged="TabStrip_SelectionChanged"
+                                      PointerWheelChanged="TabStrip_PointerWheelChanged"
+                                      DragItemsStarting="TabStrip_DragItemsStarting"
+                                      DragItemsCompleted="TabStrip_DragItemsCompleted"
+                                      ContainerContentChanging="TabStrip_ContainerContentChanging"
+                                      AutomationProperties.AutomationId="TabStrip">
+                                <ListView.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <ItemsStackPanel Orientation="Horizontal"/>
+                                    </ItemsPanelTemplate>
+                                </ListView.ItemsPanel>
+                                <!-- ItemContainerTransitions are assigned in code-behind:
+                                     the same add/delete/reposition/content set when
+                                     WinUiThemeService.ShouldAnimate is true, an empty
+                                     collection when reduced motion disables strip motion. -->
+                            </ListView>
                         </ScrollViewer>
+                        <Button x:Name="NewTabButton" Grid.Column="1" Click="NewTab_Click" Style="{StaticResource NavButtonStyle}"
+                                controls:CursorExtensions.Hand="True"
+                                VerticalAlignment="Center" HorizontalAlignment="Right" Width="32" Height="32" Margin="4,0,0,0"
+                                AutomationProperties.AutomationId="NewTabButton" AutomationProperties.Name="New tab">
+                            <controls:LucideIcon Kind="Plus" Width="15" Height="15" Stroke="{ThemeResource ThemeSubtleForegroundBrush}"/>
+                        </Button>
                     </Grid>
 
                     <!-- Right cluster: More flyout then the caption buttons
@@ -470,9 +492,18 @@
                 <!-- Home-toolbar row (WPF title-bar cluster port): search /
                      select / sort, its own band under the chrome row and
                      visible only while the active tab shows HomePage. -->
-                <StackPanel x:Name="HomeToolbarPanel" Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center"
-                            Margin="12,0,12,8" Visibility="Collapsed"
-                            AutomationProperties.AutomationId="HomeToolbarPanel">
+                <Grid x:Name="HomeToolbarPanel" Grid.Row="1" VerticalAlignment="Center"
+                      Margin="12,0,12,8" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="HomeToolbarPanel">
+                    <Grid.ColumnDefinitions>
+                        <!-- Flexible search lane: the old fixed 180px field can
+                             now grow for roomy windows and yield width to longer
+                             localized action labels, while staying inside a
+                             comfortable search-control range. -->
+                        <ColumnDefinition Width="*" MinWidth="180" MaxWidth="320"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
                     <!-- T13-B: the search chrome now follows the Fluent
                          TextBox metrics — 32px control height, 13px body,
                          accent border while focused (code-behind focus
@@ -481,12 +512,13 @@
                     <Border x:Name="SearchBoxBorder"
                             Background="{ThemeResource ThemePaperBrush}"
                             BorderBrush="{ThemeResource ThemeBorderBrush}"
-                            BorderThickness="1" CornerRadius="{ThemeResource ThemeRadiusControl}" Margin="0,0,8,0"
+                            BorderThickness="1" CornerRadius="{ThemeResource ThemeRadiusControl}"
+                            MinWidth="180" MaxWidth="320"
                             Height="32" VerticalAlignment="Center">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="180"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <controls:LucideIcon Kind="Search" Width="14" Height="14"
                                                  Stroke="{ThemeResource ThemeSubtleForegroundBrush}"
@@ -500,9 +532,9 @@
                                      AutomationProperties.AutomationId="SearchBox"/>
                         </Grid>
                     </Border>
-                    <Button x:Name="SelectButton" Click="SelectButton_Click" Style="{StaticResource NavButtonStyle}"
+                    <Button x:Name="SelectButton" Grid.Column="1" Click="SelectButton_Click" Style="{StaticResource NavButtonStyle}"
                             controls:CursorExtensions.Hand="True"
-                            Width="Auto" MinWidth="56" Padding="8,0" Margin="0,0,2,0"
+                            Width="Auto" MinWidth="56" Padding="8,0" Margin="8,0,4,0"
                             AutomationProperties.AutomationId="SelectButton" AutomationProperties.Name="Select">
                         <StackPanel Orientation="Horizontal">
                             <controls:LucideIcon x:Name="SelectButtonIcon" Kind="ListFilter" Width="13" Height="13"
@@ -512,7 +544,7 @@
                                        Margin="6,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="SortButton" Style="{StaticResource NavButtonStyle}" Margin="0,0,2,0"
+                    <Button x:Name="SortButton" Grid.Column="2" Style="{StaticResource NavButtonStyle}"
                             controls:CursorExtensions.Hand="True"
                             AutomationProperties.AutomationId="SortButton" AutomationProperties.Name="Sort">
                         <controls:LucideIcon Kind="ArrowUpDown" Width="15" Height="15" Stroke="{ThemeResource ThemeSubtleForegroundBrush}"/>
@@ -525,7 +557,7 @@
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
-                </StackPanel>
+                </Grid>
             </Grid>
         </Border>
 
@@ -561,7 +593,8 @@
                 <TextBlock x:Name="ToastText" Text="" FontSize="13"
                            Foreground="{ThemeResource ThemeWindowBackgroundBrush}"
                            VerticalAlignment="Center"
-                           AutomationProperties.AutomationId="ToastText"/>
+                           AutomationProperties.AutomationId="ToastText"
+                           AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
         </Border>
     </Grid>

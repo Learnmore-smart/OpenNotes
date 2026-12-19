@@ -26,3 +26,4 @@ Unit coverage for the UI-free `Caelum.InkGeometry.StrokeGeometry` primitives add
 |---|---|---|
 | 2026-09-22 | Added 36 tests for the Task 2 Core geometry port. | Devin |
 | 2026-09-23 | Task 7A: calls updated to square-stamp signatures (stroke size + IgnorePressure + eraser path); split tolerance relaxed to 1e-6. | Devin |
+| 2026-11-18 | Verify that all three enabled smoothing levels preserve both samples at the ends of a short stroke. | Codex |

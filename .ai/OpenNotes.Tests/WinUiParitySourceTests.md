@@ -1,5 +1,5 @@
 # OpenNotes.Tests/WinUiParitySourceTests.cs
-> Last updated: 2026-09-25 (V6 Task 10 — parity audit coverage) | Protection: STANDARD
+> Last updated: 2026-12-17 (lifecycle comment sync — async close ownership) | Protection: STANDARD
 
 ## Purpose
 Task 10 source-contract fixture: pins the WinUI ports of surfaces that
@@ -24,7 +24,8 @@ the Core fixtures; runtime verification lives in `tools/winui-*.ps1`.
   drag-out, `RecycleBinService`, Word→PDF import.
 - Render lifecycle: `RenderPageBgraAsync`→`SoftwareBitmapSource`,
   `PdfRenderPolicy`, debounce timers, `PageSource=null` trim,
-  `ShutdownEditor`/`ReleaseResourcesAsync`/`DeferredTeardownAsync`.
+  async `ReleaseResourcesAsync`/`DeferredTeardownAsync` close ownership plus
+  the synchronous `ShutdownEditor` compatibility shim.
 - Toolbar AutomationId set + context-menu ids (print pinned but disabled).
 - Packaging: csproj pins `WindowsPackageType=None`, self-contained WASDK,
   `win-x64`, `Version 6.0.0` / `AssemblyVersion 6.0.0.0`.

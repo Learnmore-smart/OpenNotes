@@ -1793,11 +1793,10 @@ public static class StrokeGeometry
     }
 
     /// <summary>
-    /// Moving-average smoothing: levels 1-3 replace each point with the mean
-    /// of its w = 1/2/4 neighbours on each side (index range clamped at the
-    /// endpoints), preserving the ORIGINAL centre point's pressure. Returns
-    /// null when the level is 0 or the stroke has fewer than 3 points —
-    /// nothing to average.
+    /// Smooths interior positions with a moving average using up to 1, 2,
+    /// or 4 neighbours per side for levels 1-3. Preserves both recorded
+    /// endpoints and each sample's pressure. Returns null when smoothing is
+    /// off or the stroke has fewer than three points.
     /// </summary>
     public static IReadOnlyList<InkPointData> SmoothPoints(IReadOnlyList<InkPointData> points, int level)
     {
@@ -1813,8 +1812,8 @@ public static class StrokeGeometry
         if (window > maxWindow)
             window = maxWindow;
 
-        var smoothed = new List<InkPointData>(count);
-        for (int i = 0; i < count; i++)
+        var smoothed = new List<InkPointData>(count) { points[0] };
+        for (int i = 1; i < count - 1; i++)
         {
             int lo = Math.Max(0, i - window);
             int hi = Math.Min(count - 1, i + window);
@@ -1827,6 +1826,7 @@ public static class StrokeGeometry
             int n = hi - lo + 1;
             smoothed.Add(new InkPointData(sumX / n, sumY / n, points[i].Pressure));
         }
+        smoothed.Add(points[^1]);
         return smoothed;
     }
 

@@ -80,23 +80,45 @@ namespace Caelum.Pages
 
         internal static async Task<string[]> GetDroppedImportablePathsAsync(DataPackageView data)
         {
+            var payload = await GetDroppedImportablePayloadAsync(data);
+            return payload.ImportablePaths;
+        }
+
+        /// <summary>
+        /// Full dropped-storage-payload read: the importable file paths plus
+        /// how many payload items can never import (non-importable file types
+        /// AND non-file items such as folders — neither can ever surface in
+        /// the library). Drop handlers need the skipped count to tell a mixed
+        /// drop (some files import, some don't) apart from a clean one: the
+        /// positive Copy affordance DragOver is forced to show must not let
+        /// unsupported files vanish silently behind a success toast.
+        /// </summary>
+        internal static async Task<(string[] ImportablePaths, int UnsupportedItemCount)> GetDroppedImportablePayloadAsync(DataPackageView data)
+        {
             if (!HasStorageItems(data))
-                return Array.Empty<string>();
+                return (Array.Empty<string>(), 0);
 
             try
             {
                 var items = await data.GetStorageItemsAsync();
                 if (items == null || items.Count == 0)
-                    return Array.Empty<string>();
+                    return (Array.Empty<string>(), 0);
 
-                return NormalizePaths(items
-                    .OfType<StorageFile>()
-                    .Select(item => item.Path)
-                    .Where(WordDocumentImport.IsImportablePath));
+                var importable = new List<string>();
+                var unsupported = 0;
+                foreach (var item in items)
+                {
+                    if (item is StorageFile file && WordDocumentImport.IsImportablePath(file.Path))
+                        importable.Add(file.Path);
+                    else
+                        unsupported++;
+                }
+
+                return (NormalizePaths(importable), unsupported);
             }
             catch
             {
-                return Array.Empty<string>();
+                return (Array.Empty<string>(), 0);
             }
         }
 
@@ -111,11 +133,50 @@ namespace Caelum.Pages
             return HasLibraryTilePaths(data) || HasStorageItems(data);
         }
 
+        /// <summary>
+        /// Best-effort canonical form for membership comparisons. Payload
+        /// paths pass through here inside <c>NormalizePaths</c>; the stored
+        /// library-member paths are canonicalized with the same helper at
+        /// compare time in the drop handlers, so both sides of a membership
+        /// probe always compare the same form. Without it a same-file path
+        /// spelled differently (relative, embedded <c>..</c>, redundant
+        /// separators, trailing slash) misses the membership set and falls
+        /// into <c>MoveToFolder</c> — which re-stamps LastOpenedUtc for a
+        /// no-op "move" or fabricates an entry for an unknown path.
+        ///
+        /// <see cref="Path.GetFullPath"/> matches the canonicalization
+        /// <c>RecentFilesService</c> already applies when it stores entries.
+        /// It is purely lexical: symlink/junction reparse points and 8.3
+        /// short names are NOT resolved, because .NET exposes no managed
+        /// canonicalization beyond the lexical level — true identity needs
+        /// device/volume semantics (GetFinalPathNameByHandle + volume
+        /// serial comparison), which is documented as out of scope for
+        /// this guard. Spellings that are not legal paths (wildcards,
+        /// device syntax, overlong) fall back to their trimmed selves —
+        /// they still dedupe and compare consistently, just without
+        /// canonicalization.
+        /// </summary>
+        internal static string CanonicalizePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return path;
+
+            var trimmed = path.Trim();
+            try
+            {
+                return Path.GetFullPath(trimmed);
+            }
+            catch
+            {
+                return trimmed;
+            }
+        }
+
         private static string[] NormalizePaths(IEnumerable<string> paths)
         {
             return (paths ?? Array.Empty<string>())
                 .Where(path => !string.IsNullOrWhiteSpace(path))
-                .Select(path => path.Trim())
+                .Select(CanonicalizePath)
                 .Where(path => !string.IsNullOrWhiteSpace(path))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();

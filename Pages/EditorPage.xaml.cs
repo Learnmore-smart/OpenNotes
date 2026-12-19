@@ -203,6 +203,40 @@ namespace Caelum.Pages
                 cancellationToken);
         }
 
+        /// <summary>
+        /// Restores the session boundary owned by the final-close save barrier.
+        /// Host deactivation deliberately cancels the ordinary document
+        /// operation session so stale background continuations cannot publish
+        /// while the editor is hidden. That inactive-session invariant must not
+        /// make the close protocol itself impossible: closing a hidden/journal
+        /// editor still has to persist its newest generation. Re-establish the
+        /// SAME load session/path/model identity as a close-scoped boundary
+        /// without touching host, render, page-input or interaction-resume
+        /// state. The scope is temporary ownership for the save barrier only —
+        /// rollback cancels it again while the host remains inactive, and
+        /// release's ordinary SetHostActive(false) boundary retires it after a
+        /// successful close prepare.
+        /// </summary>
+        private void EnsureCloseDocumentOperationSession()
+        {
+            if (_isHostActive || _resourcesReleased)
+                return;
+
+            // Probe first: a retry can legitimately arrive while the previous
+            // close scope is still valid, and re-beginning in that case would
+            // needlessly cancel the very lease generation the retry is meant
+            // to reuse. When the probe is invalid (the ordinary inactive-host
+            // state), begin exactly one fresh boundary for the same loaded
+            // document identity; the caller then captures its close lease
+            // through the ordinary pinned capture path.
+            using var probe = _documentOperationSession.Capture(
+                _loadSessionId,
+                _currentPdfPath,
+                _pdfService);
+            if (!ValidateDocumentOperationLease(probe))
+                _documentOperationSession.Begin(_loadSessionId, _currentPdfPath, _pdfService);
+        }
+
         private bool ValidateDocumentOperationLease(
             DocumentOperationLease lease,
             object modelIdentity = null)
@@ -2010,7 +2044,6 @@ namespace Caelum.Pages
 
         // Touch manipulation state
         private double _manipulationBaseZoom;
-        private int _activeTouchCount;
 
         // Raw pinch-zoom tracking (bypasses WPF manipulation system so the
         // first finger can still reach InkCanvas while two fingers zoom)
@@ -2645,7 +2678,7 @@ namespace Caelum.Pages
             Console.WriteLine($"[EditorPage] ToolToggleRequested received on thread {System.Threading.Thread.CurrentThread.ManagedThreadId}");
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!IsActiveEditorPage())
+                if (!IsActiveEditorPage() || _pageControls.Any(page => page.IsCollectingPenInk))
                     return;
 
                 Console.WriteLine($"[EditorPage] ToggleEraserMode executing, current={_currentTool}");
@@ -3040,7 +3073,7 @@ namespace Caelum.Pages
         {
             // If our raw-touch pinch is active, skip manipulation-based handling
             // to avoid conflicting pan during a 2-finger zoom gesture.
-            if (_isPinchActive)
+            if (_isPinchActive || IsPenStrokeActive())
             {
                 e.Handled = true;
                 return;
@@ -3072,9 +3105,14 @@ namespace Caelum.Pages
 
         private void PdfScrollViewer_PreviewTouchDown(object sender, TouchEventArgs e)
         {
+            if (IsPenStrokeActive())
+            {
+                e.Handled = true;
+                return;
+            }
+
             var pos = e.GetTouchPoint(PdfScrollViewer).Position;
             _activeTouches[e.TouchDevice.Id] = pos;
-            _activeTouchCount++;
 
             // NOTE: PreviewTouchDown fires for FINGER touches only.
             // The stylus/pen arrives via PreviewStylusDown, not TouchDown.
@@ -3117,6 +3155,11 @@ namespace Caelum.Pages
         {
             if (!_activeTouches.ContainsKey(e.TouchDevice.Id)) return;
             _activeTouches[e.TouchDevice.Id] = e.GetTouchPoint(PdfScrollViewer).Position;
+            if (IsPenStrokeActive())
+            {
+                e.Handled = true;
+                return;
+            }
 
             if (_isPinchActive && _activeTouches.Count >= 2)
             {
@@ -3136,13 +3179,15 @@ namespace Caelum.Pages
         private void PdfScrollViewer_PreviewTouchUp(object sender, TouchEventArgs e)
         {
             _activeTouches.Remove(e.TouchDevice.Id);
-            if (_activeTouchCount > 0) _activeTouchCount--;
             if (_activeTouches.Count < 2)
                 _isPinchActive = false;
         }
 
         private static double PinchDistance(Point a, Point b)
             => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+        private bool IsPenStrokeActive() => PdfScrollViewer.IsStylusCaptureWithin
+            && _pageControls.Any(page => page.IsCollectingPenInk);
 
         // 闁冲厜鍋撻柍鍏夊亾闁冲厜鍋?Smooth scroll animation (vertical) 闁冲厜鍋撻柍鍏夊亾闁冲厜鍋?
         private double _scrollAnimationTarget;
@@ -3271,6 +3316,13 @@ namespace Caelum.Pages
                     isPenDevice = true;
                     Console.WriteLine($"[EditorPage] Detected pen-as-touch device: {tabletDevice.Name}, buttons={e.StylusDevice.StylusButtons.Count}");
                 }
+            }
+
+            if (!isPenDevice && IsPenStrokeActive())
+            {
+                // Touch enters WPF as a stylus event before it can pan.
+                e.Handled = true;
+                return;
             }
 
             // Task 11: 滚动条上的笔输入放行（轨道点击跳转 / thumb 原生拖拽），
@@ -6332,7 +6384,8 @@ namespace Caelum.Pages
                     selectionIndicator.Visibility = Visibility.Collapsed;
                     foreach (var element in paletteGrid.Children)
                     {
-                        if (element is Button cell && cell.Tag is Color cellColor && cellColor == selected)
+                        if (element is Button { Visibility: Visibility.Visible } cell
+                            && cell.Tag is Color cellColor && cellColor == selected)
                         {
                             selectionIndicator.Margin = cell.Margin;
                             selectionIndicator.Visibility = Visibility.Visible;
@@ -6460,8 +6513,34 @@ namespace Caelum.Pages
                 }
 
                 paletteGrid.Children.Add(selectionIndicator);
-                UpdateColorMarkers(initialColor);
                 panel.Children.Add(paletteGrid);
+                var cells = paletteGrid.Children.OfType<Button>()
+                    .Select(cell => (Cell: cell, Position: cell.Margin)).ToArray();
+                var expand = new CheckBox
+                {
+                    Content = LocalizationService.Get("Editor.FullColorPalette"),
+                    MinHeight = 32,
+                    Margin = new Thickness(0, 3, 0, 0),
+                };
+                expand.SetResourceReference(Control.ForegroundProperty, "ThemeForegroundBrush");
+                AutomationProperties.SetAutomationId(expand, "Editor.Palette.Expand");
+                void ApplyPaletteLayout()
+                {
+                    bool showAll = expand.IsChecked == true;
+                    paletteGrid.Height = (showAll ? rows : 2) * cellSize;
+                    foreach (var (cell, position) in cells)
+                    {
+                        int row = (int)(position.Top / cellSize);
+                        cell.Visibility = showAll || row == 0 || row == 4 ? Visibility.Visible : Visibility.Collapsed;
+                        cell.Margin = showAll || row == 0 ? position : new Thickness(position.Left, cellSize, 0, 0);
+                    }
+                    UpdateColorMarkers(selectedColor);
+                }
+
+                expand.Checked += (_, _) => ApplyPaletteLayout();
+                expand.Unchecked += (_, _) => ApplyPaletteLayout();
+                ApplyPaletteLayout();
+                panel.Children.Add(expand);
             }
 
             popup.Child = border;
@@ -10223,7 +10302,16 @@ namespace Caelum.Pages
                 CloseTransientUi("inactive editor");
                 ResetThumbnailDragState();
                 ClearThumbnailDropIndicator();
-                _documentOperationSession.Cancel();
+                // Deactivation remains the stale-background-operation boundary,
+                // but it must not shoot the close protocol's own save lease in
+                // the foot. A repeated inactive transition (or a minimize that
+                // races close) is not a document replacement; the close-scoped
+                // session stays valid until the save barrier either succeeds or
+                // rolls back. Release still reaches this method after that
+                // barrier, when no close preparation is in flight, so cleanup
+                // retires the session exactly as before.
+                if (!IsClosePreparationInFlight())
+                    _documentOperationSession.Cancel();
             }
             else
                 EnsureTransientUiHooks();
@@ -10261,6 +10349,12 @@ namespace Caelum.Pages
             _thumbnailLoadCts = new CancellationTokenSource();
             LoadVisibleThumbnails();
             _ = RenderVisibleWorkingSetAsync();
+        }
+
+        private bool IsClosePreparationInFlight()
+        {
+            lock (_lifecycleGate)
+                return _closePreparationInFlight != null;
         }
 
         private void SetDocumentInteractionBlocked(bool blocked)
@@ -10501,12 +10595,47 @@ namespace Caelum.Pages
             {
                 if (_resourcesReleased)
                     return Task.FromResult(true);
-                if (!_releaseState.CanResumeInteraction
-                    && !_releaseState.IsReleaseInFlight
-                    && !_releaseState.HasFailed)
-                    return Task.FromResult(false);
+                // A post-cleanup failure means an earlier release attempt
+                // already crossed the irreversible boundary — which only
+                // happens AFTER a fully successful close preparation — and
+                // then faulted. The final generation is therefore provably
+                // persisted, and the permanent input block + completed close
+                // admission make any later mutation impossible, so the
+                // save/prepare phase is honestly complete. Re-running it can
+                // never succeed: cleanup deliberately cancelled the operation
+                // session, so every fresh lease fails validation and the tab
+                // stayed unclosable forever. Report the persisted state so the
+                // caller proceeds to the release retry, which is the only
+                // remaining work. A pre-cleanup failure never sets
+                // HasPostCleanupFailure, so healthy/failed-save editors still
+                // run the full save path below.
+                if (_releaseState.HasPostCleanupFailure)
+                    return Task.FromResult(true);
                 if (_closePreparationInFlight != null)
                     return _closePreparationInFlight;
+                // TryBeginRelease is the state-machine entry point, so
+                // IsReleaseInFlight alone is not proof that the save barrier
+                // has finished: the release core may still be inside the
+                // close-preparation task joined above. Once that task is
+                // absent, IsClosed is the proof that prepare completed —
+                // CompleteClose is reached only after SaveUntilClean has
+                // persisted the final generation, and the closed admission
+                // makes any later mutation impossible. Cleanup can begin only
+                // after that point, so a releasing editor with that proof has
+                // already satisfied prepare's "safe to close" contract. A
+                // fresh prepare would capture a lease against the operation
+                // session that cleanup deliberately cancelled and fail
+                // spuriously. Releasing WITHOUT the proof stays on the false
+                // path below for EXTERNAL callers: a late caller must never
+                // mistake the release state's prepare/failure interleaving for
+                // permission to start a competing close prepare. The release
+                // core itself uses the ownership-aware helper below for its
+                // own initial prepare, so saving is still never skipped.
+                if (_releaseState.IsReleaseInFlight && _editAdmission.IsClosed)
+                    return Task.FromResult(true);
+                if (!_releaseState.CanResumeInteraction
+                    && !_releaseState.HasFailed)
+                    return Task.FromResult(false);
                 if (_navigationPreparationInFlight != null)
                     return Task.FromResult(false);
 
@@ -10518,8 +10647,64 @@ namespace Caelum.Pages
             }
         }
 
+        /// <summary>
+        /// Close-prepare entry used only by <see cref="ReleaseResourcesAsync"/>.
+        /// The public entry intentionally refuses a no-proof release-in-flight
+        /// caller, because externally that state is ambiguous (the release core
+        /// may be about to consume a failed prepare). The release core itself is
+        /// different: it reaches this helper synchronously as the owner of the
+        /// current release attempt, so a missing close-preparation task plus an
+        /// open edit admission means the save barrier has simply not run yet.
+        /// Running the real prepare here preserves direct ReleaseResourcesAsync
+        /// callers without ever treating IsReleaseInFlight alone as proof.
+        /// </summary>
+        private async Task<bool> PrepareForCloseForReleaseAsync()
+        {
+            bool usePublicCloseEntry;
+            lock (_lifecycleGate)
+            {
+                usePublicCloseEntry = _closePreparationInFlight != null
+                    || _editAdmission.IsClosed;
+            }
+
+            // The normal shell path has already run the public close barrier
+            // (or another caller is running it now), so join/observe exactly
+            // that public protocol instead of duplicating it.
+            if (usePublicCloseEntry)
+                return await PrepareForCloseAsync().ConfigureAwait(true);
+
+            Task<bool> prepareTask;
+            lock (_lifecycleGate)
+            {
+                // Re-check inside the authoritative lock: a racing public
+                // caller may have installed or completed the shared prepare
+                // between the classification above and this entry.
+                if (_closePreparationInFlight != null)
+                {
+                    prepareTask = _closePreparationInFlight;
+                }
+                else if (_editAdmission.IsClosed)
+                {
+                    prepareTask = Task.FromResult(true);
+                }
+                else
+                {
+                    if (_navigationPreparationInFlight != null)
+                        return false;
+
+                    prepareTask = PrepareForCloseCoreAsync(CancellationToken.None);
+                    _closePreparationInFlight = prepareTask;
+                    if (prepareTask.IsCompleted)
+                        _closePreparationInFlight = null;
+                }
+            }
+
+            return await prepareTask.ConfigureAwait(true);
+        }
+
         private async Task<bool> PrepareForCloseCoreAsync(CancellationToken cancellationToken)
         {
+            EnsureCloseDocumentOperationSession();
             using var operationLease = CaptureDocumentOperationLease(_pdfService);
             bool succeeded = false;
             try
@@ -10592,6 +10777,17 @@ namespace Caelum.Pages
                         SetDocumentInteractionBlocked(false);
                         EnsureAutoSaveTimer();
                     }
+
+                    // Close recovery may temporarily re-establish a valid
+                    // operation session for an editor whose host is hidden.
+                    // That scope exists only so the final save can run; once
+                    // the close attempt has rolled back, restore the ordinary
+                    // inactive-host boundary so no background/autosave caller
+                    // can keep publishing into an invisible editor. Successful
+                    // preparation intentionally leaves the scope alive until
+                    // the owning release reaches its normal cleanup boundary.
+                    if (!_isHostActive)
+                        _documentOperationSession.Cancel();
                 }
 
                 lock (_lifecycleGate)
@@ -10618,6 +10814,14 @@ namespace Caelum.Pages
             SetDocumentInteractionBlocked(false);
             SyncDirtyStateMirror();
             EnsureAutoSaveTimer();
+            // A prepared-then-rolled-back hidden editor must end in the same
+            // inactive-session state as any other hidden editor. The close
+            // scope was only for the persistence barrier; it is not a backdoor
+            // that keeps background operations valid while the host remains
+            // inactive. Re-activation re-begins the session through the normal
+            // SetHostActive(true) path.
+            if (!_isHostActive)
+                _documentOperationSession.Cancel();
         }
 
         /// <summary>Final tab-close cleanup for timers, hooks, bitmaps and the native PDF document.</summary>
@@ -10646,11 +10850,28 @@ namespace Caelum.Pages
             try
             {
                 CloseTransientUi("release");
-                if (!await PrepareForCloseAsync().ConfigureAwait(true))
+                // A post-cleanup failure means a previous attempt already
+                // ran the save + quiescence protocol to completion and then
+                // faulted somewhere inside the irreversible cleanup below.
+                // The retry must resume the remaining cleanup, not restart
+                // the protocol: re-running prepare would capture a lease the
+                // deliberately cancelled operation session can never validate
+                // — the exact wedge that left the tab unclosable forever.
+                // The normal (non-failed) close protocol below is unchanged;
+                // a pre-cleanup failure never sets HasPostCleanupFailure, so
+                // it still re-runs the full prepare. WPF has no WinUI-style
+                // transient visual-tree reattach boundary in this close path:
+                // frames/journal entries stay object-owned until the shell
+                // removes them, so there is no separate reattach guard to skip.
+                bool resumingPostCleanupFailure = _releaseState.HasPostCleanupFailure;
+                if (!resumingPostCleanupFailure)
                 {
-                    _releaseState.ResetAfterPreReleaseFailure();
-                    CancelClosePreparation();
-                    return false;
+                    if (!await PrepareForCloseForReleaseAsync().ConfigureAwait(true))
+                    {
+                        _releaseState.ResetAfterPreReleaseFailure();
+                        CancelClosePreparation();
+                        return false;
+                    }
                 }
 
                 _releaseState.MarkCleanupStarted();

@@ -23,3 +23,5 @@ Deterministically verify update-check requests, strict payload/URL validation, n
 |---|---|---|
 | 2026-09-01 | Added the RED/GREEN service suite; focused run passes 22/22. | Codex |
 | 2026-09-01 | Created before the update-check RED tests. | Codex |
+
+- 2026-11-18: Cover expected installer metadata, missing digest and unexpected URLs, plus on-disk digest verification.

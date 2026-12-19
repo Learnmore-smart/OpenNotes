@@ -1,5 +1,5 @@
 # OpenNotes.Tests/EditorTextStickySourceTests.cs
-> Last updated: 2026-09-23 | Protection: STANDARD
+> Last updated: 2026-12-18 (stale deleteBranch pin repair — see Change History) | Protection: STANDARD
 
 ## Purpose
 
@@ -86,3 +86,18 @@ source contract on the port itself.
 - Source assertions only — no runtime WinUI (the test project references
   the WPF `OpenNotes.csproj`, not `OpenNotes.WinUI.csproj`); behavioral
   coverage lives in `CoreAnnotationUndoTests` via `FakeHost`.
+
+## Change History
+
+- **2026-12-18 (stale-pin repair, Lane T):** repaired the `deleteBranch`
+  positional pin in
+  `SpecFixContract_ToolbarFocusCaptureOwnershipAndGestureGuards`. Production
+  had gained a legitimate swallow occurrence of
+  `e.Key == VirtualKey.Delete || e.Key == VirtualKey.Back` inside the
+  `IsLoadingOverlayActive` gate BEFORE the chrome guard, so searching from
+  the handler start found the swallow instead of the real mutation branch
+  (deleteBranch 595627 < chromeGuard 609117). The pin's original intent —
+  the document-mutation branch must be ordered behind the chrome guard —
+  is preserved by starting the `IndexOf` search AT the guard position.
+  The nudge pin needed no repair (its only PreviewKeyDown occurrence sits
+  after the guard). Verified 5/5. | Devin

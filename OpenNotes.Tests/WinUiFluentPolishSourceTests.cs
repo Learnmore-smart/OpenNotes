@@ -24,8 +24,9 @@ public sealed class WinUiFluentPolishSourceTests
         Assert.Multiple(() =>
         {
             // Separate shadow caster and content surface share the same
-            // corner radius so the page edge and its shadow agree.
-            Assert.That(xaml, Does.Contain("x:Name=\"PageCardClip\" CornerRadius=\"{ThemeResource ThemeRadiusControl}\""));
+            // paper radius so the page edge and its shadow agree. V7 uses
+            // the smaller paper token rather than the control chrome radius.
+            Assert.That(xaml, Does.Contain("x:Name=\"PageCardClip\" CornerRadius=\"{ThemeResource ThemeRadiusPaper}\""));
             Assert.That(xaml, Does.Contain("<ThemeShadow/>"));
             Assert.That(xaml, Does.Contain("Translation=\"0,0,8\""));
             // The paper surface stays untinted white (bitmap parity).
@@ -249,7 +250,7 @@ public sealed class WinUiFluentPolishSourceTests
             // inside EditorPage_ThemeApplied rather than holding stale
             // brushes until reopen.
             Assert.That(editor, Does.Contain("ResolveThemeCornerRadius(\"ThemeRadiusPill\", 12)"));
-            Assert.That(editor, Does.Contain("ResolveThemeCornerRadius(\"ThemeRadiusCard\", 10)"));
+            Assert.That(editor, Does.Contain("ResolveThemeCornerRadius(\"ThemeRadiusCard\", 12)"));
             Assert.That(editor, Does.Contain("private void RefreshStickyNoteEditorTheme()"));
             Assert.That(editor, Does.Contain("page.RefreshPageChromeTheme()"));
 
@@ -284,9 +285,7 @@ public sealed class WinUiFluentPolishSourceTests
 
         int toolbarStart = editor.IndexOf(
             "<Border x:Name=\"ToolbarBorder\"", StringComparison.Ordinal);
-        int toolbarEnd = editor.IndexOf(
-            "</Border>", editor.IndexOf("</ScrollViewer>", toolbarStart, StringComparison.Ordinal) + 1,
-            StringComparison.Ordinal);
+        int toolbarEnd = editor.IndexOf("<!-- Custom document navigation rail.", toolbarStart, StringComparison.Ordinal);
         Assert.That(toolbarStart, Is.GreaterThanOrEqualTo(0));
         Assert.That(toolbarEnd, Is.GreaterThan(toolbarStart));
         string toolbar = editor.Substring(toolbarStart, toolbarEnd - toolbarStart);
@@ -309,11 +308,14 @@ public sealed class WinUiFluentPolishSourceTests
             // Toolbar + page-jump/zoom pill slices: no 1–3 DIP vertical bars.
             Assert.That(toolbar, Does.Not.Match(@"Width=""[1-3]"""));
 
-            // Former separator sites keep the group segmentation via a
-            // 6-DIP leader margin on the three group-leading buttons.
+            // The ink tray groups the two nib tools. Text and pen-only still
+            // start their groups with a wider leading gap.
+            Assert.That(toolbar, Does.Match(@"(?s)x:Name=""InkToolsTray"".*?PenToolButton.*?HighlighterToolButton.*?</StackPanel>\s*</Border>"));
+            Assert.That(toolbar, Does.Contain("x:Name=\"CenteredPageJumpHost\" Grid.Column=\"1\""));
+            Assert.That(toolbar, Does.Contain("<ScrollViewer Grid.Column=\"2\""));
             Assert.That(
                 Regex.Matches(toolbar, Regex.Escape("Margin=\"5,0,1,0\"")).Count,
-                Is.EqualTo(3), "pen / text / pen-only group gaps");
+                Is.EqualTo(2), "text / pen-only group gaps");
 
             // Inline text toolbar (code-created): no 1-DIP separator
             // Borders — regex-anchored so Width = 14/104 don't match.

@@ -6,6 +6,8 @@ using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
@@ -68,13 +70,14 @@ namespace Caelum.Controls
         };
 
         private readonly bool _notebookCreationMode;
-        private readonly Dictionary<PageInsertTemplate, Button> _cards = new();
+        private readonly Dictionary<PageInsertTemplate, TemplateCardButton> _cards = new();
         private readonly Dictionary<PageInsertTemplate, (TextBlock Title, TextBlock Hint)> _cardTexts = new();
         private bool _opened;
 
         private TextBlock _subtitleText;
         private TextBlock _pathLabelText;
         private TextBlock _selectedFolderPathText;
+        private Button _browseButton;
         private Grid _pathRow;
         private PageInsertTemplate _selectedTemplate;
 
@@ -149,6 +152,136 @@ namespace Caelum.Controls
         /// </summary>
         public bool IsConfirmed { get; private set; }
 
+        /// <summary>
+        /// Visual card button plus a small selection-state payload. Keeping
+        /// this a plain Button preserves the picker card's established
+        /// pointer/pressed/focus visuals; the automation peer below adds the
+        /// radio-like selection contract without invoking ToggleButton's
+        /// stock Checked visual states, which would repaint over the custom
+        /// selection brushes.
+        /// </summary>
+        private sealed class TemplateCardButton : Button
+        {
+            internal bool IsSelected { get; set; }
+
+            // The card's template identity plus a back-reference to the
+            // owning dialog. The automation peer needs both to perform
+            // selection-only state changes (see SelectTemplateFromAutomation)
+            // without walking the visual tree — the ContentDialog template
+            // expansion makes ancestor walks fragile, and the reference is
+            // rebuilt with the cards on every theme re-build, so it can
+            // never go stale. (Named PageTemplate, not Template: the plain
+            // name would hide Control.Template.)
+            internal PageInsertTemplate PageTemplate { get; set; }
+            internal PageTemplatePickerDialog OwnerDialog { get; set; }
+
+            protected override AutomationPeer OnCreateAutomationPeer()
+                => new TemplateCardButtonAutomationPeer(this);
+        }
+
+        /// <summary>Card grid that acts as the single-selection container.</summary>
+        private sealed class TemplateCardSelectionGrid : Grid
+        {
+            protected override AutomationPeer OnCreateAutomationPeer()
+                => new TemplateCardSelectionGridAutomationPeer(this);
+        }
+
+        /// <summary>
+        /// SelectionItem provider for one card. ButtonAutomationPeer already
+        /// supplies InvokePattern, so ACTIVATION through UIA follows the same
+        /// Click path as pointer/keyboard input — and in insert mode that
+        /// path confirms and closes the dialog by design. The selection
+        /// verbs are deliberately NOT forwarded to it: the
+        /// ISelectionItemProvider contract defines Select/AddToSelection as
+        /// selection-only operations, so an assistive client moving the
+        /// selection must never rip the dialog out from under the user.
+        /// Both verbs therefore route through
+        /// <see cref="SelectTemplateFromAutomation"/>, which updates the
+        /// selection state (brushes, IsSelected, UIA events) without the
+        /// click path's confirm+close side effect. In this single-select
+        /// container (CanSelectMultiple=false) AddToSelection is equivalent
+        /// to Select — the newly targeted card becomes the one selection.
+        /// RemoveFromSelection is deliberately inert because the picker has
+        /// a required single selection (the initial Blank card is always
+        /// one), which IsSelectionRequired=true already advertises.
+        /// </summary>
+        private sealed class TemplateCardButtonAutomationPeer : ButtonAutomationPeer, ISelectionItemProvider
+        {
+            public TemplateCardButtonAutomationPeer(TemplateCardButton owner)
+                : base(owner)
+            {
+            }
+
+            private new TemplateCardButton Owner => (TemplateCardButton)base.Owner;
+
+            protected override object GetPatternCore(PatternInterface patternInterface)
+                => patternInterface == PatternInterface.SelectionItem
+                    ? this
+                    : base.GetPatternCore(patternInterface);
+
+            public bool IsSelected => Owner.IsSelected;
+
+            public IRawElementProviderSimple SelectionContainer
+            {
+                get
+                {
+                    if (Owner.Parent is not TemplateCardSelectionGrid grid)
+                        return null;
+                    var peer = FrameworkElementAutomationPeer.FromElement(grid)
+                        ?? FrameworkElementAutomationPeer.CreatePeerForElement(grid);
+                    return peer == null ? null : ProviderFromPeer(peer);
+                }
+            }
+
+            public void Select() => Owner.OwnerDialog?.SelectTemplateFromAutomation(Owner.PageTemplate);
+
+            public void AddToSelection() => Select();
+
+            public void RemoveFromSelection()
+            {
+                // Required single selection cannot become empty.
+            }
+        }
+
+        /// <summary>
+        /// Single-selection container provider over the card grid. UIA clients
+        /// can therefore discover not just the selected state on the focused
+        /// card but also which sibling card is selected when focus is elsewhere.
+        /// </summary>
+        private sealed class TemplateCardSelectionGridAutomationPeer : FrameworkElementAutomationPeer, ISelectionProvider
+        {
+            public TemplateCardSelectionGridAutomationPeer(TemplateCardSelectionGrid owner)
+                : base(owner)
+            {
+            }
+
+            private new TemplateCardSelectionGrid Owner => (TemplateCardSelectionGrid)base.Owner;
+
+            protected override object GetPatternCore(PatternInterface patternInterface)
+                => patternInterface == PatternInterface.Selection
+                    ? this
+                    : base.GetPatternCore(patternInterface);
+
+            public bool CanSelectMultiple => false;
+
+            public bool IsSelectionRequired => true;
+
+            public IRawElementProviderSimple[] GetSelection()
+            {
+                foreach (var child in Owner.Children)
+                {
+                    if (child is not TemplateCardButton { IsSelected: true })
+                        continue;
+                    var peer = FrameworkElementAutomationPeer.FromElement(child)
+                        ?? FrameworkElementAutomationPeer.CreatePeerForElement(child);
+                    return peer == null
+                        ? Array.Empty<IRawElementProviderSimple>()
+                        : new[] { ProviderFromPeer(peer) };
+                }
+                return Array.Empty<IRawElementProviderSimple>();
+            }
+        }
+
         private void SelectTemplate(PageInsertTemplate template)
         {
             _selectedTemplate = template;
@@ -162,11 +295,37 @@ namespace Caelum.Controls
             }
         }
 
+        /// <summary>
+        /// UIA selection-path entry point (<see cref="ISelectionItemProvider"/>
+        /// Select/AddToSelection): moves the selection WITHOUT the click
+        /// path's activation side effects. In insert mode a card CLICK is a
+        /// deliberate confirm+close convenience for pointer/keyboard users
+        /// (<see cref="SelectTemplate"/>), but the automation selection verbs
+        /// are selection-only operations — a screen-reader user exploring or
+        /// moving the selection must never have the dialog close underneath
+        /// them. Activation stays one call away through the Invoke pattern,
+        /// which retains the full click semantics. Mouse/pointer behavior is
+        /// unchanged: only the automation-peer path diverges here.
+        /// </summary>
+        private void SelectTemplateFromAutomation(PageInsertTemplate template)
+        {
+            _selectedTemplate = template;
+            UpdateCardSelection();
+        }
+
         private void UpdateCardSelection()
         {
+            TemplateCardButton newlySelected = null;
             foreach (var pair in _cards)
             {
                 bool selected = pair.Key == _selectedTemplate;
+                bool wasSelected = pair.Value.IsSelected;
+                pair.Value.IsSelected = selected;
+                if (wasSelected != selected)
+                    RaiseSelectionPropertyChanged(pair.Value, wasSelected, selected);
+                if (selected && !wasSelected)
+                    newlySelected = pair.Value;
+
                 pair.Value.Background = selected
                     ? Res("ThemeSelectionBrush", Color.FromArgb(255, 0xDB, 0xEA, 0xFE))
                     : Res("ThemeSurfaceBrush", Colors.White);
@@ -175,6 +334,26 @@ namespace Caelum.Controls
                     : Res("ThemeBorderBrush", Color.FromArgb(255, 0xD1, 0xD5, 0xDB));
                 pair.Value.BorderThickness = new Thickness(selected ? 1.5 : 1);
             }
+
+            // UIA's single-selection convention: when the transition leaves
+            // exactly one selected item, the newly selected item raises
+            // ElementSelected (not AddedToSelection on it plus
+            // RemovedFromSelection on the old card).
+            if (newlySelected != null
+                && FrameworkElementAutomationPeer.FromElement(newlySelected) is TemplateCardButtonAutomationPeer selectedPeer)
+            {
+                selectedPeer.RaiseAutomationEvent(AutomationEvents.SelectionItemPatternOnElementSelected);
+            }
+        }
+
+        private static void RaiseSelectionPropertyChanged(TemplateCardButton card, bool oldValue, bool newValue)
+        {
+            if (FrameworkElementAutomationPeer.FromElement(card) is not TemplateCardButtonAutomationPeer peer)
+                return;
+            peer.RaisePropertyChangedEvent(
+                SelectionItemPatternIdentifiers.IsSelectedProperty,
+                oldValue,
+                newValue);
         }
 
         private Grid BuildContent()
@@ -196,7 +375,7 @@ namespace Caelum.Controls
             };
             root.Children.Add(_subtitleText);
 
-            var cardGrid = new Grid { MinWidth = 620 };
+            var cardGrid = new TemplateCardSelectionGrid { MinWidth = 620 };
             for (int c = 0; c < 3; c++)
                 cardGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             for (int r = 0; r < 3; r++)
@@ -267,6 +446,10 @@ namespace Caelum.Controls
                 },
             };
             AutomationProperties.SetAutomationId(browseButton, "BrowsePathButton");
+            // Icon-only button: the accessible name is stamped in
+            // ApplyLocalization (which runs right after every build), so the
+            // field is kept for the language-change re-stamp.
+            _browseButton = browseButton;
             CursorExtensions.SetHand(browseButton, true);
             browseButton.Click += BrowsePathButton_Click;
             Grid.SetColumn(browseButton, 2);
@@ -277,7 +460,7 @@ namespace Caelum.Controls
             return root;
         }
 
-        private Button BuildCard(PageInsertTemplate template)
+        private TemplateCardButton BuildCard(PageInsertTemplate template)
         {
             var titleText = new TextBlock
             {
@@ -300,13 +483,13 @@ namespace Caelum.Controls
             body.Children.Add(titleText);
             body.Children.Add(hintText);
 
-            var card = new Button
+            var card = new TemplateCardButton
             {
                 Margin = new Thickness(8),
                 Padding = new Thickness(0),
                 // T12-C: Fluent card radius (ThemeRadiusCard) — the WPF 18px
                 // round read soft next to the T12 radius-token surfaces.
-                CornerRadius = ResCornerRadius("ThemeRadiusCard", 10),
+                CornerRadius = ResCornerRadius("ThemeRadiusCard", 12),
                 BorderThickness = new Thickness(1),
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
@@ -316,6 +499,8 @@ namespace Caelum.Controls
             // Card ids mirror the WPF x:Names (BlankCard, NotebookCard, …).
             AutomationProperties.SetAutomationId(card, $"{template}Card");
             CursorExtensions.SetHand(card, true);
+            card.PageTemplate = template;
+            card.OwnerDialog = this;
             var option = template;
             card.Click += (_, _) => SelectTemplate(option);
             _cards[template] = card;
@@ -362,7 +547,8 @@ namespace Caelum.Controls
 
         /// <summary>
         /// Re-localizes every visible string (title/subtitle, card titles +
-        /// hints, folder row, dialog buttons) — WPF ApplyLocalization parity.
+        /// hints, folder row, dialog buttons) plus the icon-only/carded
+        /// accessible names — WPF ApplyLocalization parity.
         /// </summary>
         public void ApplyLocalization()
         {
@@ -384,13 +570,29 @@ namespace Caelum.Controls
             {
                 if (_cardTexts.TryGetValue(template, out var texts))
                 {
-                    texts.Title.Text = LocalizationService.Get(titleKey);
+                    string cardTitle = LocalizationService.Get(titleKey);
+                    texts.Title.Text = cardTitle;
                     texts.Hint.Text = LocalizationService.Get(hintKey);
+                    // Explicit accessible name: left unset, the card button
+                    // falls back to UIA content aggregation, which concatenates
+                    // title + hint (and any future card text) into one
+                    // uncontrolled run-on. The concise localized title names
+                    // the pick action on its own — concatenating localized
+                    // fragments would translate poorly, and the hint stays
+                    // reachable as descendant text. Stamped here (not in
+                    // BuildCard) so language changes re-sync the live cards
+                    // and theme rebuilds cannot strand a stale name.
+                    if (_cards.TryGetValue(template, out var card))
+                        AutomationProperties.SetName(card, cardTitle);
                 }
             }
 
             if (_pathLabelText != null)
                 _pathLabelText.Text = LocalizationService.Get("Home.CreateNotebookPathLabel");
+            // WPF parity: the same "Choose folder" language the WPF picker
+            // used for this button's tooltip/folder-dialog description.
+            if (_browseButton != null)
+                AutomationProperties.SetName(_browseButton, LocalizationService.Get("Home.CreateNotebookBrowseFolder"));
             PrimaryButtonText = _notebookCreationMode
                 ? LocalizationService.Get("Home.CreateNotebookAction")
                 : string.Empty;

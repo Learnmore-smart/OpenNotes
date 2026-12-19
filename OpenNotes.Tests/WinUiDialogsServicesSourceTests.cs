@@ -29,6 +29,13 @@ public sealed class WinUiDialogsServicesSourceTests
             Assert.That(service, Does.Contain("internal static async Task<T> RunUnderDialogGateAsync<T>"));
             Assert.That(service, Does.Contain("await DialogGate.WaitAsync();"));
             Assert.That(service, Does.Contain("DialogGate.Release();"));
+            // Dialog-gate defense must be exception-type specific: WinUI 3's
+            // already-open race is COMException 0x80000019. Blanket
+            // InvalidOperationException swallowing hides real dialog bugs as
+            // a false user cancellation.
+            Assert.That(service, Does.Contain("HResultAsyncOperationNotStarted"));
+            Assert.That(service, Does.Contain("catch (COMException ex) when (ex.HResult == HResultAsyncOperationNotStarted)"));
+            Assert.That(service, Does.Not.Contain("catch (InvalidOperationException)"));
             // Explicit XamlRoot contract: a null root is a safe no-op, not a
             // crash (unpackaged WinUI has no implicit dialog host).
             Assert.That(service, Does.Contain("if (xamlRoot == null)"));
@@ -140,6 +147,59 @@ public sealed class WinUiDialogsServicesSourceTests
                 "new PageTemplatePickerDialog(GetDefaultNotebookDirectory())"));
             Assert.That(home, Does.Contain(
                 "await WinUiDialogService.RunUnderDialogGateAsync(() => dialog.ShowAsync().AsTask())"));
+        });
+    }
+
+    [Test]
+    public void TemplatePickerAutomationSelectionVerbsStaySelectionOnly()
+    {
+        // 2026-12-18 round-2 picker residual: the ISelectionItemProvider
+        // contract defines Select/AddToSelection as selection-only
+        // operations, so an assistive client moving the selection must never
+        // confirm+close the dialog underneath the user — even though a card
+        // CLICK deliberately keeps that convenience in insert mode. Both
+        // verbs route through the selection-only automation entry point;
+        // activation stays one call away through the Invoke pattern.
+        string dialog = Read("Controls", "PageTemplatePickerDialog.cs");
+
+        int clickStart = dialog.IndexOf("private void SelectTemplate(PageInsertTemplate template)", StringComparison.Ordinal);
+        int automationStart = dialog.IndexOf("private void SelectTemplateFromAutomation(PageInsertTemplate template)", StringComparison.Ordinal);
+        int updateStart = dialog.IndexOf("private void UpdateCardSelection()", StringComparison.Ordinal);
+        Assert.That(clickStart, Is.GreaterThanOrEqualTo(0));
+        Assert.That(automationStart, Is.GreaterThan(clickStart));
+        Assert.That(updateStart, Is.GreaterThan(automationStart));
+        string clickPath = dialog.Substring(clickStart, automationStart - clickStart);
+        string automationPath = dialog.Substring(automationStart, updateStart - automationStart);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dialog, Does.Contain(
+                "class TemplateCardButtonAutomationPeer : ButtonAutomationPeer, ISelectionItemProvider"),
+                "the card peer must implement the selection-item contract the verbs belong to");
+            Assert.That(dialog, Does.Contain(
+                "public void Select() => Owner.OwnerDialog?.SelectTemplateFromAutomation(Owner.PageTemplate);"),
+                "Select must route through the selection-only automation entry point, not the click path");
+            Assert.That(dialog, Does.Contain("public void AddToSelection() => Select();"),
+                "AddToSelection must share the selection-only routing in this single-select container");
+
+            // The selection-only path moves the selection state and nothing
+            // else: no confirm, no close, in either mode.
+            Assert.That(automationPath, Does.Contain("_selectedTemplate = template;"),
+                "the automation path must still move the template selection");
+            Assert.That(automationPath, Does.Contain("UpdateCardSelection();"),
+                "the automation path must refresh the card selection visuals/UIA events");
+            Assert.That(automationPath, Does.Not.Contain("IsConfirmed"),
+                "a selection verb must never confirm the dialog — that is the audited defect");
+            Assert.That(automationPath, Does.Not.Contain("Hide();"),
+                "a selection verb must never close the dialog underneath the user");
+
+            // Positive contrast: the click path KEEPS its deliberate
+            // insert-mode confirm+close, so the automation negative is
+            // meaningful rather than both paths being inert.
+            Assert.That(clickPath, Does.Contain("IsConfirmed = true;"),
+                "the click path must retain the insert-mode confirm convenience");
+            Assert.That(clickPath, Does.Contain("Hide();"),
+                "the click path must retain the insert-mode close convenience");
         });
     }
 

@@ -205,6 +205,44 @@ public sealed class WinUiHomeDialogPolishSourceTests
     }
 
     [Test]
+    public void ShellAndTemplatePickerStampLocalizedAccessibleNames()
+    {
+        string window = Read("MainWindow.xaml.cs");
+        string picker = Read("Controls", "PageTemplatePickerDialog.cs");
+        string l10n = ReadCore("Services", "LocalizationService.cs");
+
+        Assert.Multiple(() =>
+        {
+            // UIA audit fix: the five icon-only shell buttons no longer keep
+            // their hardcoded English XAML names — ApplyLocalization re-stamps
+            // each from the catalog at startup and on every language change.
+            foreach (var pair in new[]
+            {
+                ("NavForwardButton", "Main.NavigateForward"),
+                ("MoreButton", "Main.More"),
+                ("MinimizeButton", "Main.Minimize"),
+                ("MaximizeButton", "Main.Maximize"),
+                ("SortButton", "Main.Sort"),
+            })
+            {
+                Assert.That(window, Does.Contain(
+                    $"AutomationProperties.SetName({pair.Item1}, LocalizationService.Get(\"{pair.Item2}\"))"),
+                    pair.Item1);
+                Assert.That(l10n, Does.Contain($"[\"{pair.Item2}\"]"), pair.Item2);
+            }
+
+            // The icon-only browse button carries the WPF picker's "Choose
+            // folder" language; each template card gets an explicit concise
+            // name instead of relying on UIA content aggregation. Both are
+            // re-stamped inside ApplyLocalization so language changes and
+            // theme rebuilds cannot strand stale names.
+            Assert.That(picker, Does.Contain(
+                "AutomationProperties.SetName(_browseButton, LocalizationService.Get(\"Home.CreateNotebookBrowseFolder\"))"));
+            Assert.That(picker, Does.Contain("AutomationProperties.SetName(card, cardTitle)"));
+        });
+    }
+
+    [Test]
     public void SearchClusterReadsAsAFluentTextBox()
     {
         string xaml = Read("MainWindow.xaml");
@@ -310,7 +348,7 @@ public sealed class WinUiHomeDialogPolishSourceTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(picker, Does.Contain("ResCornerRadius(\"ThemeRadiusCard\", 10)"));
+            Assert.That(picker, Does.Contain("ResCornerRadius(\"ThemeRadiusCard\", 12)"));
             Assert.That(picker, Does.Contain("ResCornerRadius(\"ThemeRadiusControl\", 8)"));
             Assert.That(picker, Does.Not.Contain("CornerRadius = new CornerRadius(10)"));
 

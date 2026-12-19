@@ -2958,7 +2958,14 @@ namespace Caelum.Controls
         private void TextOverlayCanvas_PointerPressed(object sender, PointerRoutedEventArgs e)
         {
             // Only forward clicks directly on the canvas background, not on
-            // child elements like TextBoxes (WPF parity).
+            // child elements like TextBoxes (WPF parity). Mouse placement is
+            // a primary-button gesture; right/middle presses must remain
+            // available to context-menu routing instead of creating a box.
+            if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse
+                && !e.GetCurrentPoint(TextOverlayCanvas).Properties.IsLeftButtonPressed)
+            {
+                return;
+            }
             if (ReferenceEquals(e.OriginalSource, TextOverlayCanvas))
                 TextOverlayPointerPressed?.Invoke(this, e);
         }
@@ -2967,6 +2974,14 @@ namespace Caelum.Controls
         {
             if (_currentMode != CustomInkInputProcessingMode.None
                 || !_hostActive || !_documentInputEnabled)
+            {
+                return;
+            }
+            // Sticky-note placement/paste anchoring has the same WPF
+            // MouseLeftButtonDown ownership as text placement. Let non-primary
+            // mouse presses bubble untouched for the page context menu.
+            if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse
+                && !e.GetCurrentPoint(PageGrid).Properties.IsLeftButtonPressed)
             {
                 return;
             }

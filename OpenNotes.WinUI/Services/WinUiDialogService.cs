@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Caelum.Controls;
@@ -21,8 +22,8 @@ namespace Caelum.Services
     /// <c>!= true</c> behave identically.
     ///
     /// ContentDialog only allows one open instance per XamlRoot — a process-
-    /// wide semaphore serializes calls so a second dialog awaited during the
-    /// first never throws <c>InvalidOperationException</c>.
+    /// wide semaphore serializes calls so a second compliant dialog awaited
+    /// during the first never reaches the platform's single-dialog error.
     ///
     /// <para><b>Popup z-order (WPF PopupZOrderHelper — deliberately not
     /// ported).</b> WPF popups are HWND-backed: <c>ContextMenu</c> and
@@ -40,6 +41,14 @@ namespace Caelum.Services
     public static class WinUiDialogService
     {
         private static readonly SemaphoreSlim DialogGate = new SemaphoreSlim(1, 1);
+
+        // WinUI 3 reports a second simultaneous ContentDialog as
+        // E_ASYNC_OPERATION_NOT_STARTED ("An async operation was not properly
+        // started"). That one HRESULT is the benign already-open race the gate
+        // degrades to a dismissal; unrelated InvalidOperationException/COM
+        // failures must keep their failure identity instead of looking like
+        // a user cancellation.
+        private const int HResultAsyncOperationNotStarted = unchecked((int)0x80000019);
 
         public static async Task ShowInfoAsync(XamlRoot xamlRoot, string title, string content)
         {
@@ -152,11 +161,13 @@ namespace Caelum.Services
                 // WPF parity: confirm=true, cancel/dismiss=false.
                 return result == ContentDialogResult.Primary;
             }
-            catch (InvalidOperationException)
+            catch (COMException ex) when (ex.HResult == HResultAsyncOperationNotStarted)
             {
-                // Defense in depth: a ContentDialog that bypassed the gate was
-                // already open on this XamlRoot. Report "not confirmed" rather
-                // than crashing an async-void event handler.
+                // Defense in depth for the one race the gate cannot own: a
+                // bypassed/non-gated ContentDialog is already open on this
+                // thread. Report "not confirmed"; every other dialog failure
+                // propagates with its real exception instead of masquerading
+                // as user cancellation.
                 return null;
             }
             finally
@@ -169,11 +180,12 @@ namespace Caelum.Services
         /// Runs a caller-built <see cref="ContentDialog"/> (e.g. HomePage's
         /// input/template pickers) under the same process-wide
         /// <see cref="DialogGate"/> the service dialogs use, so no two
-        /// ContentDialogs are ever open on a XamlRoot at once. A stray
-        /// already-open dialog that still trips
-        /// <c>InvalidOperationException</c> returns <c>default(T)</c> —
-        /// for <see cref="ContentDialogResult"/> that is
-        /// <see cref="ContentDialogResult.None"/>, i.e. "dismissed".
+        /// compliant ContentDialogs are ever open on a XamlRoot at once. Only
+        /// the platform's specific already-open COM failure is degraded to
+        /// <c>default(T)</c> — for <see cref="ContentDialogResult"/> that is
+        /// <see cref="ContentDialogResult.None"/>, i.e. "dismissed". Other
+        /// exceptions propagate so broken dialog code cannot masquerade as a
+        /// user cancellation.
         /// </summary>
         internal static async Task<T> RunUnderDialogGateAsync<T>(Func<Task<T>> showAsync)
         {
@@ -182,7 +194,7 @@ namespace Caelum.Services
             {
                 return await showAsync();
             }
-            catch (InvalidOperationException)
+            catch (COMException ex) when (ex.HResult == HResultAsyncOperationNotStarted)
             {
                 return default;
             }
@@ -215,7 +227,11 @@ namespace Caelum.Services
         /// fill generic gray on PointerOver/Pressed, erasing the warning
         /// color exactly when the user hovers to click. The bare-setter
         /// fallback below only runs if that resource is ever missing, and
-        /// still pulls the live <c>ThemeDangerBrush</c>.
+        /// still pulls the live <c>ThemeDangerBrush</c> /
+        /// <c>ThemeDangerForegroundBrush</c> pair — the foreground must
+        /// track the fill (dark/HC danger fills can be light, so fixed
+        /// white text is illegible on them). The white hex fallback pairs
+        /// with the light-theme fill fallback just above it.
         /// </summary>
         private static Style BuildDangerButtonStyle()
         {
@@ -230,7 +246,7 @@ namespace Caelum.Services
             fallback.Setters.Add(new Setter(Control.BackgroundProperty,
                 danger ?? new SolidColorBrush(Windows.UI.Color.FromArgb(0xFF, 0xB4, 0x23, 0x18))));
             fallback.Setters.Add(new Setter(Control.ForegroundProperty,
-                new SolidColorBrush(Microsoft.UI.Colors.White)));
+                ResolveDialogBrush("ThemeDangerForegroundBrush", "#FFFFFF")));
             return fallback;
         }
     }

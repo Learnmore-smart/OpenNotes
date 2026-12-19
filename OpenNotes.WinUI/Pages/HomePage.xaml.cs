@@ -80,6 +80,16 @@ namespace Caelum.Pages
             ApplyLocalization();
             Loaded += HomePage_Loaded;
             Unloaded += HomePage_Unloaded;
+
+            // ScrollViewer input can be marked handled by template children
+            // (notably the scrollbar thumb), so use handledEventsToo for the
+            // interruption hook. The instance ViewChanged hook keeps the
+            // smooth-wheel target synchronized after user or layout scrolling.
+            HomeScrollViewer.ViewChanged += HomeScrollViewer_ViewChanged;
+            HomeScrollViewer.AddHandler(
+                UIElement.PointerPressedEvent,
+                new PointerEventHandler(HomeScrollViewer_UserPointerPressed),
+                handledEventsToo: true);
 #if DEBUG
             InstallDebugContextMenuSeam();
 #endif
@@ -126,7 +136,7 @@ namespace Caelum.Pages
                 // root (the add tile) — the inner file/folder icon buttons
                 // carry no TranslateTransform and are skipped.
                 button.SetValue(TileCardHoverProperty, true);
-                AnimateCardLiftTo(button, TileCardHoverLift, 120);
+                AnimateCardLiftTo(button, TileCardHoverLift);
                 // File/folder tile hover is owned by the template-root
                 // Border (TileCard_PointerEntered/Exited) so the tint does
                 // not flicker when sliding between icon and label; the add
@@ -142,7 +152,7 @@ namespace Caelum.Pages
             {
                 AnimateTileScale(button, isHovered: false);
                 button.SetValue(TileCardHoverProperty, false);
-                AnimateCardLiftTo(button, 0.0, 150);
+                AnimateCardLiftTo(button, 0.0);
                 if (button.Tag is HomeTile tile && tile.IsAddTile)
                     tile.IsHovered = false;
             }
@@ -153,21 +163,33 @@ namespace Caelum.Pages
         /// grow 1.06×, add/file tiles 1.08×, cubic ease-out, honoring
         /// <see cref="WinUiThemeService.ShouldAnimate"/> /
         /// <see cref="WinUiThemeService.GetAnimationDuration"/>. The icon grid
-        /// is the Button's direct content here (WPF dug it out of a custom
-        /// ControlTemplate; the simplified template keeps it as content).
+        /// is nested inside the tile content (the add tile wraps its art in a
+        /// container, and full-card file/folder buttons also own their label
+        /// rows), so the target is resolved by name through the visual tree.
         /// </summary>
         private static void AnimateTileScale(Button button, bool isHovered)
         {
-            if (button?.Content is not FrameworkElement target ||
-                target.RenderTransform is not ScaleTransform scale)
+            var target = button == null ? null : FindTileScaleTarget(button);
+            if (target?.RenderTransform is not ScaleTransform scale)
                 return;
 
             double targetScale = isHovered
                 ? (target.Name == "FolderIconGrid" ? 1.06 : 1.08)
                 : 1.0;
 
-            var duration = WinUiThemeService.GetAnimationDuration(
-                TimeSpan.FromMilliseconds(isHovered ? 200 : 300));
+            // Interrupt the previous scale storyboard before starting the
+            // next one. Capture the live values first: Stop() removes the
+            // animation and returns the transform to its pre-animation base,
+            // so re-pinning those values lets a rapid enter/exit resume from
+            // the visual position instead of snapping back to 1.0.
+            double currentX = scale.ScaleX;
+            double currentY = scale.ScaleY;
+            (scale.GetValue(TileIconScaleStoryboardProperty) as Storyboard)?.Stop();
+            scale.ClearValue(TileIconScaleStoryboardProperty);
+            scale.ScaleX = currentX;
+            scale.ScaleY = currentY;
+
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Fast);
             if (!WinUiThemeService.ShouldAnimate || duration == TimeSpan.Zero)
             {
                 scale.ScaleX = targetScale;
@@ -177,10 +199,15 @@ namespace Caelum.Pages
 
             var storyboard = new Storyboard();
             var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-            foreach (var property in new[] { "ScaleX", "ScaleY" })
+            foreach (var (property, from) in new[]
+            {
+                ("ScaleX", currentX),
+                ("ScaleY", currentY)
+            })
             {
                 var animation = new DoubleAnimation
                 {
+                    From = from,
                     To = targetScale,
                     Duration = duration,
                     EasingFunction = easing,
@@ -190,7 +217,38 @@ namespace Caelum.Pages
                 Storyboard.SetTargetProperty(animation, property);
                 storyboard.Children.Add(animation);
             }
+
+            storyboard.Completed += (_, _) =>
+            {
+                if (!ReferenceEquals(scale.GetValue(TileIconScaleStoryboardProperty), storyboard))
+                    return;
+                scale.ClearValue(TileIconScaleStoryboardProperty);
+                storyboard.Stop();
+                scale.ScaleX = targetScale;
+                scale.ScaleY = targetScale;
+            };
+            scale.SetValue(TileIconScaleStoryboardProperty, storyboard);
             storyboard.Begin();
+        }
+
+        private static FrameworkElement FindTileScaleTarget(DependencyObject root)
+        {
+            if (root is FrameworkElement element &&
+                element.RenderTransform is ScaleTransform &&
+                (element.Name == "IconGrid" || element.Name == "FolderIconGrid" || element.Name == "AddTileGrid"))
+            {
+                return element;
+            }
+
+            int childCount = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                var match = FindTileScaleTarget(VisualTreeHelper.GetChild(root, i));
+                if (match != null)
+                    return match;
+            }
+
+            return null;
         }
 
         // ── Tile card motion (T12-C Fluent treatment) ─────────────────────
@@ -209,13 +267,13 @@ namespace Caelum.Pages
         // Pointer press/release is wired with handledEventsToo from Loaded:
         // the inner tile Buttons mark PointerPressed/Released handled, so
         // plain XAML handlers on the card Border would never see the press.
-        // Entrance storyboards are retained per element
-        // (TileCardEntranceStoryboardProperty) and Stop()ed before the next
-        // re-seed — a completed HoldEnd storyboard outranks local SetValue,
-        // so the Opacity=0 / Y=8 seeds would be dead sets and a recycled
-        // element would silently skip its entrance.
+        // Entrance and interaction storyboards are retained per element and
+        // Stop()ed before replacement — a completed HoldEnd storyboard
+        // outranks local SetValue. Completed storyboards pin their end state
+        // and release that hold, while Loaded unconditionally resets recycled
+        // elements before the optional entrance cascade is considered.
 
-        private const double TileCardHoverLift = -2.0;
+        private const double TileCardHoverLift = -3.0;
         private const double TileEntranceRise = 8.0;
         private const int TileEntranceStaggerMs = 25;
         private const int TileEntranceStaggerCapMs = 200;
@@ -231,6 +289,20 @@ namespace Caelum.Pages
         private static readonly DependencyProperty TileCardEntranceStoryboardProperty =
             DependencyProperty.RegisterAttached(
                 "TileCardEntranceStoryboard", typeof(Storyboard), typeof(HomePage), new PropertyMetadata(null));
+
+        private static readonly DependencyProperty TileCardEntranceGenerationProperty =
+            DependencyProperty.RegisterAttached(
+                "TileCardEntranceGeneration", typeof(int), typeof(HomePage), new PropertyMetadata(-1));
+
+        private int _tileEntranceGeneration;
+
+        private static readonly DependencyProperty TileCardLiftStoryboardProperty =
+            DependencyProperty.RegisterAttached(
+                "TileCardLiftStoryboard", typeof(Storyboard), typeof(HomePage), new PropertyMetadata(null));
+
+        private static readonly DependencyProperty TileIconScaleStoryboardProperty =
+            DependencyProperty.RegisterAttached(
+                "TileIconScaleStoryboard", typeof(Storyboard), typeof(HomePage), new PropertyMetadata(null));
 
         private void TileCard_Loaded(object sender, RoutedEventArgs e)
         {
@@ -249,14 +321,57 @@ namespace Caelum.Pages
             }
 
             // A recycled element (or one re-bound to a different tile) can
-            // carry a stale hover flag / held lift from its previous
-            // realization — every load starts from clean rest state.
+            // carry a stale hover flag, held lift, in-flight icon scale, or
+            // completed entrance HoldEnd from its previous realization —
+            // every load starts from clean rest state before the entrance is
+            // considered. This reset is unconditional: search-driven rebuilds
+            // skip the cascade, but they must not skip the cleanup.
             card.SetValue(TileCardHoverProperty, false);
             if (card.Tag is HomeTile tile)
                 tile.IsHovered = false;
-            AnimateCardLiftTo(card, 0.0, 60);
+            ResetTileMotionState(card);
 
             PlayTileCardEntrance(card);
+        }
+
+        // The add tile's accessible name is fully declarative: the template
+        // binds AutomationProperties.Name to HomeTile.AccessibleName, which
+        // RefreshDisplay() re-raises on every language/theme sweep. (The
+        // earlier imperative re-stamp raced the x:Bind re-evaluation of
+        // AutomationId and could leave the raw smoke id as the UIA name.)
+
+        private static void ResetTileMotionState(FrameworkElement card)
+        {
+            (card.GetValue(TileCardEntranceStoryboardProperty) as Storyboard)?.Stop();
+            card.ClearValue(TileCardEntranceStoryboardProperty);
+            (card.GetValue(TileCardLiftStoryboardProperty) as Storyboard)?.Stop();
+            card.ClearValue(TileCardLiftStoryboardProperty);
+
+            card.Opacity = 1.0;
+            if (card.RenderTransform is TranslateTransform lift)
+                lift.Y = 0.0;
+
+            ResetTileIconScales(card);
+        }
+
+        private static void ResetTileIconScales(DependencyObject root)
+        {
+            int childCount = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if (child is FrameworkElement element &&
+                    element.RenderTransform is ScaleTransform scale &&
+                    (element.Name == "IconGrid" || element.Name == "FolderIconGrid" || element.Name == "AddTileGrid"))
+                {
+                    (scale.GetValue(TileIconScaleStoryboardProperty) as Storyboard)?.Stop();
+                    scale.ClearValue(TileIconScaleStoryboardProperty);
+                    scale.ScaleX = 1.0;
+                    scale.ScaleY = 1.0;
+                }
+
+                ResetTileIconScales(child);
+            }
         }
 
         private void TileCard_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -266,7 +381,7 @@ namespace Caelum.Pages
             card.SetValue(TileCardHoverProperty, true);
             if (card.Tag is HomeTile tile)
                 tile.IsHovered = true;
-            AnimateCardLiftTo(card, TileCardHoverLift, 120);
+            AnimateCardLiftTo(card, TileCardHoverLift);
         }
 
         private void TileCard_PointerExited(object sender, PointerRoutedEventArgs e)
@@ -276,15 +391,15 @@ namespace Caelum.Pages
             card.SetValue(TileCardHoverProperty, false);
             if (card.Tag is HomeTile tile)
                 tile.IsHovered = false;
-            AnimateCardLiftTo(card, 0.0, 150);
+            AnimateCardLiftTo(card, 0.0);
         }
 
         private void TileCard_PointerPressed(object sender, PointerRoutedEventArgs e)
         {
             // Press = settle: the lifted card drops back to rest while held
-            // (fluent "press down" affordance; faster than the hover lift).
+            // (the Fluent "press down" affordance).
             if (sender is FrameworkElement card)
-                AnimateCardLiftTo(card, 0.0, 60);
+                AnimateCardLiftTo(card, 0.0);
         }
 
         private void TileCard_PointerSettled(object sender, PointerRoutedEventArgs e)
@@ -292,22 +407,43 @@ namespace Caelum.Pages
             if (sender is FrameworkElement card)
             {
                 AnimateCardLiftTo(card,
-                    card.GetValue(TileCardHoverProperty) is true ? TileCardHoverLift : 0.0, 120);
+                    card.GetValue(TileCardHoverProperty) is true ? TileCardHoverLift : 0.0);
             }
         }
 
         /// <summary>
         /// Eases the card's TranslateTransform.Y to <paramref name="targetY"/>.
-        /// Cheap, per-element, fire-and-forget — the same convention as
-        /// <see cref="AnimateTileScale"/> above (dependent animation +
-        /// cubic ease-out; instant when animations are disabled).
+        /// Uses the shared fast motion token. The interaction storyboard is
+        /// retained per card and interrupted deterministically: the live Y is
+        /// captured before Stop() reverts the transform to its base value,
+        /// then re-pinned as the next animation's From. Rapid
+        /// hover/press/capture-loss sequences therefore settle from their
+        /// visual position instead of snapping, while reduced motion still
+        /// lands instantly. Completed storyboards pin their end value locally
+        /// and release the HoldEnd so recycling can reset them.
         /// </summary>
-        private static void AnimateCardLiftTo(FrameworkElement card, double targetY, int requestedMs)
+        private static void AnimateCardLiftTo(FrameworkElement card, double targetY)
         {
-            if (card?.RenderTransform is not TranslateTransform lift || lift.Y == targetY)
+            if (card?.RenderTransform is not TranslateTransform lift)
                 return;
 
-            var duration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(requestedMs));
+            // Interaction owns the transform once the pointer engages. If the
+            // staggered entrance is still writing Y, retire it first; opacity
+            // completes immediately rather than leaving the card half-faded.
+            RetireTileCardEntranceForInteraction(card);
+
+            double currentY = lift.Y;
+            (card.GetValue(TileCardLiftStoryboardProperty) as Storyboard)?.Stop();
+            card.ClearValue(TileCardLiftStoryboardProperty);
+            lift.Y = currentY;
+
+            if (Math.Abs(currentY - targetY) < 0.01)
+            {
+                lift.Y = targetY;
+                return;
+            }
+
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Fast);
             if (!WinUiThemeService.ShouldAnimate || duration == TimeSpan.Zero)
             {
                 lift.Y = targetY;
@@ -316,6 +452,7 @@ namespace Caelum.Pages
 
             var animation = new DoubleAnimation
             {
+                From = currentY,
                 To = targetY,
                 Duration = duration,
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
@@ -325,7 +462,30 @@ namespace Caelum.Pages
             Storyboard.SetTarget(animation, lift);
             Storyboard.SetTargetProperty(animation, nameof(TranslateTransform.Y));
             storyboard.Children.Add(animation);
+            storyboard.Completed += (_, _) =>
+            {
+                if (!ReferenceEquals(card.GetValue(TileCardLiftStoryboardProperty), storyboard))
+                    return;
+                card.ClearValue(TileCardLiftStoryboardProperty);
+                storyboard.Stop();
+                lift.Y = targetY;
+            };
+            card.SetValue(TileCardLiftStoryboardProperty, storyboard);
             storyboard.Begin();
+        }
+
+        private static void RetireTileCardEntranceForInteraction(FrameworkElement card)
+        {
+            if (card.GetValue(TileCardEntranceStoryboardProperty) is not Storyboard entrance)
+                return;
+
+            var lift = card.RenderTransform as TranslateTransform;
+            double currentY = lift?.Y ?? 0.0;
+            entrance.Stop();
+            card.ClearValue(TileCardEntranceStoryboardProperty);
+            card.Opacity = 1.0;
+            if (lift != null)
+                lift.Y = currentY;
         }
 
         /// <summary>
@@ -335,16 +495,26 @@ namespace Caelum.Pages
         /// wall pop. Skipped while a search query is active — Filter()
         /// rebuilds VisibleTiles per keystroke and the cascade would flicker
         /// on every character. Also skipped under reduced motion — the card
-        /// stays at its XAML end-state. The previous entrance storyboard is
-        /// Stop()ed before re-seeding: its HoldEnd values outrank local
-        /// sets, so without the Stop a recycled element would never replay.
+        /// stays at its XAML end-state. Each card records the visible-content
+        /// generation it already entered for, so recycling the same element
+        /// while scrolling cannot restart the cascade; an intentional
+        /// collection rebuild increments the generation and remains allowed
+        /// to replay. The previous entrance storyboard is Stop()ed before
+        /// re-seeding: its HoldEnd values outrank local sets, so without the
+        /// Stop a recycled element would never replay.
         /// </summary>
         private void PlayTileCardEntrance(FrameworkElement card)
         {
-            var duration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(200));
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Base);
             if (!WinUiThemeService.ShouldAnimate || duration == TimeSpan.Zero ||
                 _searchQuery.Length != 0)
                 return;
+
+            int entranceGeneration = _tileEntranceGeneration;
+            if (card.GetValue(TileCardEntranceGenerationProperty) is int completedGeneration &&
+                completedGeneration == entranceGeneration)
+                return;
+            card.SetValue(TileCardEntranceGenerationProperty, entranceGeneration);
 
             var index = TilesRepeater != null
                 ? Math.Max(0, TilesRepeater.GetElementIndex(card))
@@ -383,8 +553,18 @@ namespace Caelum.Pages
                 storyboard.Children.Add(rise);
             }
 
-            storyboard.Begin();
+            storyboard.Completed += (_, _) =>
+            {
+                if (!ReferenceEquals(card.GetValue(TileCardEntranceStoryboardProperty), storyboard))
+                    return;
+                card.ClearValue(TileCardEntranceStoryboardProperty);
+                storyboard.Stop();
+                card.Opacity = 1.0;
+                if (card.RenderTransform is TranslateTransform completedLift)
+                    completedLift.Y = 0.0;
+            };
             card.SetValue(TileCardEntranceStoryboardProperty, storyboard);
+            storyboard.Begin();
         }
 
         /// <summary>
@@ -400,7 +580,7 @@ namespace Caelum.Pages
             if (SelectionActionBar == null || SelectionActionBar.Visibility != Visibility.Visible)
                 return;
 
-            var duration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(180));
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Base);
             if (!WinUiThemeService.ShouldAnimate || duration == TimeSpan.Zero)
                 return;
 
@@ -439,17 +619,126 @@ namespace Caelum.Pages
             _selectionBarEntranceStoryboard = storyboard;
         }
 
+        /// <summary>
+        /// Keeps the floating selection bar usable as the window narrows. The
+        /// wide arrangement is summary | actions; below the measured localized
+        /// width requirement the actions move to a second row and the
+        /// lower-priority operations scroll horizontally. Done stays pinned
+        /// outside the overflow strip as the primary exit action.
+        /// </summary>
+        private void SelectionActionBar_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateSelectionActionBarLayout(e.NewSize.Width);
+        }
+
+        /// <summary>
+        /// Re-runs the selection-bar wide/narrow decision after text-only
+        /// growth. Language changes do not necessarily change the floating
+        /// card's size, so SizeChanged alone cannot observe longer localized
+        /// labels. The low-priority queue hop lets binding-driven measure
+        /// invalidation settle; UpdateLayout then makes the measurement
+        /// explicit even when the callback wins the layout race.
+        /// </summary>
+        private void QueueSelectionActionBarReflow()
+        {
+            if (SelectionActionBar == null)
+                return;
+
+            if (!DispatcherQueue.TryEnqueue(
+                    Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                    ReevaluateSelectionActionBarLayout))
+            {
+                ReevaluateSelectionActionBarLayout();
+            }
+        }
+
+        private void ReevaluateSelectionActionBarLayout()
+        {
+            if (SelectionActionBar == null || SelectionActionBar.Visibility != Visibility.Visible)
+                return;
+
+            SelectionActionBar.UpdateLayout();
+            UpdateSelectionActionBarLayout();
+        }
+
+        private void UpdateSelectionActionBarLayout(double fallbackWidth = 0.0)
+        {
+            if (SelectionActionLayout == null || SelectionSummaryPanel == null ||
+                SelectionActionsPanel == null || SelectionActionsOverflowPanel == null ||
+                DoneSelectionButton == null || SelectionSummaryText == null)
+                return;
+
+            double overflowWidth = 0.0;
+            foreach (var child in SelectionActionsOverflowPanel.Children.OfType<FrameworkElement>())
+                overflowWidth += GetHorizontalFootprint(child);
+            double actionWidth = overflowWidth + GetHorizontalFootprint(DoneSelectionButton);
+
+            // The summary is the only left-side text that cannot wrap; the
+            // hint is free to wrap and therefore does not participate in the
+            // minimum one-row width calculation.
+            double requiredWideWidth = actionWidth + SelectionSummaryText.DesiredSize.Width + 16.0;
+            double availableWidth = SelectionActionLayout.ActualWidth;
+            if (availableWidth <= 0.0 && fallbackWidth > 0.0)
+            {
+                availableWidth = Math.Max(0.0,
+                    fallbackWidth - SelectionActionBar.Padding.Left - SelectionActionBar.Padding.Right -
+                    SelectionActionBar.BorderThickness.Left - SelectionActionBar.BorderThickness.Right);
+            }
+
+            // Small hysteresis prevents a layout oscillation when the width
+            // lands exactly on the localized requirement boundary.
+            bool narrow = _isSelectionBarNarrowLayout
+                ? availableWidth < requiredWideWidth + 24.0
+                : availableWidth < requiredWideWidth;
+            if (narrow == _isSelectionBarNarrowLayout)
+                return;
+
+            _isSelectionBarNarrowLayout = narrow;
+            if (narrow)
+            {
+                Grid.SetRow(SelectionSummaryPanel, 0);
+                Grid.SetColumn(SelectionSummaryPanel, 0);
+                Grid.SetColumnSpan(SelectionSummaryPanel, 2);
+                SelectionSummaryPanel.Margin = new Thickness(0);
+
+                Grid.SetRow(SelectionActionsPanel, 1);
+                Grid.SetColumn(SelectionActionsPanel, 0);
+                Grid.SetColumnSpan(SelectionActionsPanel, 2);
+                SelectionActionsPanel.Margin = new Thickness(0, 10, 0, 0);
+                SelectionActionsPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
+            }
+            else
+            {
+                Grid.SetRow(SelectionSummaryPanel, 0);
+                Grid.SetColumn(SelectionSummaryPanel, 0);
+                Grid.SetColumnSpan(SelectionSummaryPanel, 1);
+                SelectionSummaryPanel.Margin = new Thickness(0, 0, 16, 0);
+
+                Grid.SetRow(SelectionActionsPanel, 0);
+                Grid.SetColumn(SelectionActionsPanel, 1);
+                Grid.SetColumnSpan(SelectionActionsPanel, 1);
+                SelectionActionsPanel.Margin = new Thickness(0);
+                SelectionActionsPanel.HorizontalAlignment = HorizontalAlignment.Right;
+            }
+        }
+
+        private static double GetHorizontalFootprint(FrameworkElement element)
+        {
+            return element.DesiredSize.Width + element.Margin.Left + element.Margin.Right;
+        }
+
+        private bool _isSelectionBarNarrowLayout;
         private Storyboard _selectionBarEntranceStoryboard;
         private Storyboard _overlayFadeStoryboard;
 
         /// <summary>
         /// Single funnel for every <see cref="DragDropOverlay"/> visibility
         /// flip (DragOver/DragLeave/Drop/DropCompleted/folder-hover). Showing
-        /// fades the overlay in (~120 ms); hiding stays instant and also
-        /// stops the retained fade so no HoldEnd value lingers over a
-        /// collapsed element. DragOver re-fires continuously while the
-        /// payload hovers, so an already-visible overlay is left alone
-        /// rather than restarting the fade. The tint layer goes fully
+        /// fades the overlay in on the shared fast motion token; hiding
+        /// stays instant and also stops the retained fade so no HoldEnd
+        /// value lingers over a collapsed element. DragOver re-fires
+        /// continuously while the payload hovers, so an already-visible
+        /// overlay is left alone rather than restarting the fade. The tint layer goes fully
         /// opaque under <see cref="WinUiThemeService.ReduceTransparency"/>.
         /// </summary>
         private void SetDragDropOverlayVisible(bool visible)
@@ -474,7 +763,7 @@ namespace Caelum.Pages
                 DragDropOverlayTint.Opacity = WinUiThemeService.ReduceTransparency ? 1.0 : 0.6;
 
             DragDropOverlay.Visibility = Visibility.Visible;
-            var duration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(120));
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Fast);
             if (!WinUiThemeService.ShouldAnimate || duration == TimeSpan.Zero)
             {
                 DragDropOverlay.Opacity = 1.0;
@@ -510,6 +799,32 @@ namespace Caelum.Pages
             IsSelectionMode ? Visibility.Visible : Visibility.Collapsed;
 
         public string NavigateUpText => LocalizationService.Get("Home.NavigateUp");
+
+        /// <summary>
+        /// Accessible name for the NavigateUp pill. While the choose-move-
+        /// target picker is armed the pill stops navigating — its click
+        /// completes the move into the parent folder — so the plain "Back"
+        /// name would lie about the action. Named with existing catalog
+        /// language: the exact "Move to library root" when the parent is the
+        /// root, the generic "Move to folder" action otherwise. LIMITATION:
+        /// no key names the parent folder explicitly and concatenating
+        /// localized fragments would produce poor translations, so the
+        /// nested-parent case stays generic; re-raised on arm/disarm,
+        /// navigation, and language changes.
+        /// </summary>
+        public string NavigateUpAutomationName
+        {
+            get
+            {
+                if (!IsChoosingMoveTarget)
+                    return NavigateUpText;
+
+                var parentFolderId = RecentFilesService.GetFolder(_currentFolderId)?.ParentFolderId;
+                return string.IsNullOrWhiteSpace(parentFolderId)
+                    ? LocalizationService.Get("Home.Context.MoveToLibrary")
+                    : LocalizationService.Get("Home.Selection.Move");
+            }
+        }
 
         public string FolderBreadcrumb
         {
@@ -635,6 +950,16 @@ namespace Caelum.Pages
 
         private async void HomePage_Loaded(object sender, RoutedEventArgs e)
         {
+            _isScrollSurfaceLoaded = true;
+            if (HomeScrollViewer != null)
+            {
+                double currentOffset = HomeScrollViewer.VerticalOffset;
+                _targetVerticalOffset = currentOffset;
+                _scrollAnimationTarget = currentOffset;
+                _scrollAnimationStart = currentOffset;
+                _smoothScrollInitialized = true;
+            }
+
             if (!_languageChangedSubscribed)
             {
                 LocalizationService.LanguageChanged += HomePage_LanguageChanged;
@@ -656,6 +981,13 @@ namespace Caelum.Pages
 
         private void HomePage_Unloaded(object sender, RoutedEventArgs e)
         {
+            _isScrollSurfaceLoaded = false;
+            // CompositionTarget.Rendering is a static event. Leaving the
+            // smooth-scroll handler subscribed after navigation would keep
+            // the page (and its visual tree) alive and could keep writing to
+            // a detached ScrollViewer.
+            CancelSmoothScrollAnimation(syncTargetToCurrentOffset: false);
+
             if (_languageChangedSubscribed)
             {
                 LocalizationService.LanguageChanged -= HomePage_LanguageChanged;
@@ -749,6 +1081,7 @@ namespace Caelum.Pages
             OnPropertyChanged(nameof(IsInsideFolder));
             OnPropertyChanged(nameof(BreadcrumbBarVisibility));
             OnPropertyChanged(nameof(NavigateUpText));
+            OnPropertyChanged(nameof(NavigateUpAutomationName));
             OnPropertyChanged(nameof(FolderBreadcrumb));
         }
 
@@ -761,6 +1094,17 @@ namespace Caelum.Pages
         /// </summary>
         private void RebuildVisibleTiles()
         {
+            // Each intentional content rebuild is a new entrance generation.
+            // Realizing/recycling the same generation while scrolling must not
+            // replay the cascade; sorting, selection-mode changes, and a
+            // cleared search still may because they intentionally rebuild the
+            // visible collection.
+            _tileEntranceGeneration++;
+            // Rebuilding the scroll content invalidates the extent and any
+            // in-flight eased wheel destination. Stop it at the real current
+            // offset rather than letting an owned animation write stale offsets
+            // into new content.
+            CancelSmoothScrollAnimation(syncTargetToCurrentOffset: true);
             var query = _searchQuery;
             var filtered = HomeTiles.Where(tile =>
             {
@@ -841,7 +1185,26 @@ namespace Caelum.Pages
 
             if (IsChoosingMoveTarget)
             {
-                _ = MoveSelectedTilesToFolderAsync(tile.Id);
+                // The move body self-catches around the service work, but
+                // the post-catch ClearSelectedTiles and the pre-try selection
+                // snapshot sit outside that net — observe faults rather than
+                // dropping them into the unobserved-task void.
+                _ = MoveSelectedTilesToFolderAsync(tile.Id).ContinueWith(
+                    t => HomeSmokeLog($"move-selection-fault {t.Exception?.Flatten().InnerException}"),
+                    System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+                return;
+            }
+
+            // Selection is deliberately file-only (ToggleTileSelection and
+            // every selection count/action filter on IsFile). A folder cannot
+            // become selected, so letting the same click navigate would
+            // surprise users who are trying to build a selection. Keep the
+            // armed move-target path above intact; otherwise selection-mode
+            // folder activation is an explicit no-op. The folder context menu
+            // still offers Open for deliberate navigation.
+            if (IsSelectionMode)
+            {
+                HomeSmokeLog($"folder-click-selection-mode-ignored id={tile.Id}");
                 return;
             }
 
@@ -851,6 +1214,45 @@ namespace Caelum.Pages
             _ = RefreshCurrentFolderAsync().ContinueWith(
                 t => HomeSmokeLog($"refresh-fault {t.Exception?.Flatten().InnerException}"),
                 System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
+        }
+
+        // Escape peels transient selection state one layer at a time: an
+        // armed choose-move-target disarms first, plain selection mode exits
+        // (the Done button's path). Same cancel-transient-state idiom the
+        // editor uses throughout (immersive mode, resize/drag cancels); WPF
+        // Home simply lacks the enhancement, so nothing parity-protected is
+        // altered. Deliberately a bubble-phase KeyDown on the page root, not
+        // an accelerator: the shell only claims Ctrl chords, flyouts/dialogs
+        // live in separate popup trees, and any control that consumes Escape
+        // first (IME, inset editors) wins because unhandled-only delivery
+        // applies. Text input focus is skipped outright — Escape inside the
+        // search box belongs to the field, not the page.
+        private void HomePage_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key != Windows.System.VirtualKey.Escape)
+                return;
+
+            if (XamlRoot != null &&
+                FocusManager.GetFocusedElement(XamlRoot) is Control focused &&
+                (focused is TextBox || focused is RichEditBox || focused is PasswordBox || focused is AutoSuggestBox))
+                return;
+
+            if (IsChoosingMoveTarget)
+            {
+                HomeSmokeLog("escape-disarm-move-target");
+                IsChoosingMoveTarget = false;
+                UpdateFolderPlacementHighlights();
+                RefreshSelectionState();
+                e.Handled = true;
+                return;
+            }
+
+            if (IsSelectionMode)
+            {
+                HomeSmokeLog("escape-exit-selection-mode");
+                SetSelectionMode(false);
+                e.Handled = true;
+            }
         }
 
         // ContextRequested (not RightTapped): ButtonBase marks RightTapped
@@ -893,14 +1295,24 @@ namespace Caelum.Pages
             renameItem.Click += async (_, _) => await RenameTileAsync(tile);
             menu.Items.Add(renameItem);
 
-            var selectItem = CreateMenuItem(LocalizationService.Get("Home.Context.Select"), "SquareCheck");
-            selectItem.Click += (_, _) =>
+            // The item is suppressed when the tile is already selected: the
+            // same click would DESELECT it (ToggleTileSelection toggles), so
+            // the "Select" label would lie. The catalog carries no honest
+            // deselect-this-item language ("Home.Selection.Clear" means
+            // clearing the WHOLE selection) and inventing translations is
+            // worse — the tile itself toggles selection directly in
+            // selection mode, so no functionality is lost.
+            if (!tile.IsSelected)
             {
-                if (!IsSelectionMode)
-                    ToggleSelectionMode();
-                ToggleTileSelection(tile);
-            };
-            menu.Items.Add(selectItem);
+                var selectItem = CreateMenuItem(LocalizationService.Get("Home.Context.Select"), "SquareCheck");
+                selectItem.Click += (_, _) =>
+                {
+                    if (!IsSelectionMode)
+                        ToggleSelectionMode();
+                    ToggleTileSelection(tile);
+                };
+                menu.Items.Add(selectItem);
+            }
 
             if (IsInsideFolder)
             {
@@ -968,7 +1380,12 @@ namespace Caelum.Pages
             {
                 _currentFolderId = tile.Id;
                 _currentFolderName = tile.FileName;
-                _ = RefreshCurrentFolderAsync();
+                // Same fault-observation pattern as FolderTile_Click: the
+                // fire-and-forget refresh must never drop an exception into
+                // the unobserved-task void.
+                _ = RefreshCurrentFolderAsync().ContinueWith(
+                    t => HomeSmokeLog($"refresh-fault {t.Exception?.Flatten().InnerException}"),
+                    System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
             };
             menu.Items.Add(openItem);
 
@@ -1524,7 +1941,11 @@ namespace Caelum.Pages
             if (IsChoosingMoveTarget)
             {
                 var parentFolder = RecentFilesService.GetFolder(_currentFolderId)?.ParentFolderId;
-                _ = MoveSelectedTilesToFolderAsync(string.IsNullOrWhiteSpace(parentFolder) ? null : parentFolder);
+                // Same fault-observation pattern as the armed folder-tile
+                // click — see FolderTile_Click.
+                _ = MoveSelectedTilesToFolderAsync(string.IsNullOrWhiteSpace(parentFolder) ? null : parentFolder).ContinueWith(
+                    t => HomeSmokeLog($"move-selection-fault {t.Exception?.Flatten().InnerException}"),
+                    System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted);
                 return;
             }
 
@@ -1664,7 +2085,16 @@ namespace Caelum.Pages
         private void FolderTile_DragLeave(object sender, DragEventArgs e)
         {
             if (sender is FrameworkElement element && element.Tag is HomeTile tile)
-                tile.IsDropTarget = false;
+            {
+                // IsDropTarget doubles as the armed choose-move-target
+                // highlight (UpdateFolderPlacementHighlights drives it from
+                // IsChoosingMoveTarget when no drag is in flight). Clearing
+                // it unconditionally here let ANY passing drag — including
+                // an unrelated external file hover that never drops — erase
+                // the armed highlight for this folder. Re-derive instead:
+                // the hover feedback ends, the armed state stays lit.
+                tile.IsDropTarget = IsChoosingMoveTarget;
+            }
         }
 
         private async void FolderTile_Drop(object sender, DragEventArgs e)
@@ -1672,22 +2102,55 @@ namespace Caelum.Pages
             if (sender is not FrameworkElement element || element.Tag is not HomeTile tile || !tile.IsFolder)
                 return;
 
-            tile.IsDropTarget = false;
+            // Same re-derivation rule as FolderTile_DragLeave: a successful
+            // drop refreshes (and re-derives) anyway, but an empty/failed
+            // drop must not erase the armed choose-move-target highlight.
+            tile.IsDropTarget = IsChoosingMoveTarget;
+            // Handled must be set BEFORE the first await: routed drag events
+            // finish bubbling synchronously, so a post-await assignment is a
+            // no-op and the same drop would keep traveling up to the
+            // page-level HomePage_Drop during the async gap (double import /
+            // double move). The deferral likewise must be taken synchronously
+            // or the data package is invalidated.
+            e.Handled = true;
             var deferral = e.GetDeferral();
             var movedAny = false;
+            var showUnsupportedTypeFeedback = false;
             Exception failure = null;
 
             try
             {
+                var hadStorageItems = HomePageDragDropHelper.HasStorageItems(e.DataView);
                 var libraryTilePaths = await HomePageDragDropHelper.GetLibraryTilePathsAsync(e.DataView);
+                var importPayload = await HomePageDragDropHelper.GetDroppedImportablePayloadAsync(e.DataView);
+                var importablePaths = importPayload.ImportablePaths;
                 if (libraryTilePaths.Length > 0)
                 {
+                    // Membership parity with HomePage_Drop: dropping a tile
+                    // onto the folder it already lives in is a no-op, not a
+                    // "move" that re-stamps LastOpenedUtc. Missing files are
+                    // skipped before MoveToFolder because that service API
+                    // otherwise fabricates a library entry for unknown paths.
+                    // Both sides of the probe are canonicalized the same way
+                    // (payload paths inside NormalizePaths, member paths here)
+                    // or a differently-spelled same-file path misses the set.
+                    var targetMembers = new HashSet<string>(
+                        RecentFilesService.GetLibraryEntries(tile.Id)
+                            .Where(entry => entry.IsFile)
+                            .Select(entry => HomePageDragDropHelper.CanonicalizePath(entry.Path)),
+                        StringComparer.OrdinalIgnoreCase);
+
                     foreach (var filePath in libraryTilePaths)
+                    {
+                        if (!File.Exists(filePath) || targetMembers.Contains(filePath))
+                            continue;
+
                         movedAny = RecentFilesService.MoveToFolder(filePath, tile.Id) || movedAny;
+                    }
                 }
                 else
                 {
-                    foreach (var file in await HomePageDragDropHelper.GetDroppedImportablePathsAsync(e.DataView))
+                    foreach (var file in importablePaths)
                     {
                         var pdfPath = await TryImportAsLibraryPdfAsync(file);
                         if (string.IsNullOrWhiteSpace(pdfPath))
@@ -1708,6 +2171,24 @@ namespace Caelum.Pages
                     await RefreshCurrentFolderAsync();
                     GetMainWindow()?.ShowToast(LocalizationService.Format("Home.MovedToFolder", tile.FileName), "\uE8B7");
                 }
+
+                // DragOver cannot enumerate storage items synchronously, so
+                // Copy is the only honest hover affordance available there.
+                // Once Drop does enumerate, unsupported payload files must
+                // not die silently — neither when NOTHING imports (the
+                // original all-unsupported case) nor when a mixed drop
+                // imports some files and the success toast would otherwise
+                // paper over the skipped rest. The count only applies when
+                // no library-tile payload drove the drop: in-app tile drags
+                // also carry their files as StorageItems for the Explorer
+                // drag-out, and those files are moved by the branch above,
+                // not skipped.
+                if (libraryTilePaths.Length == 0 &&
+                    (importPayload.UnsupportedItemCount > 0 ||
+                     (!movedAny && hadStorageItems && importablePaths.Length == 0)))
+                {
+                    showUnsupportedTypeFeedback = true;
+                }
             }
             catch (Exception ex)
             {
@@ -1721,8 +2202,9 @@ namespace Caelum.Pages
             if (failure != null)
                 await ShowDialogAsync(LocalizationService.Get("Common.Error"),
                     LocalizationService.Format("Home.OperationFailed", failure.Message));
-
-            e.Handled = true;
+            else if (showUnsupportedTypeFeedback)
+                await ShowDialogAsync(LocalizationService.Get("Common.Error"),
+                    LocalizationService.Get("Home.ErrorUnsupportedType"));
         }
 
         private void UpdateFolderDropState(object sender, DragEventArgs e, bool isActive)
@@ -1782,22 +2264,61 @@ namespace Caelum.Pages
         {
             SetDragDropOverlayVisible(false);
 
+            // Folder tiles consume their own drops (FolderTile_Drop marks
+            // the event handled synchronously, so this handler normally
+            // never even fires there); the source probe stays as a guard.
             if (GetFolderTileFromSource(e.OriginalSource as DependencyObject) != null)
                 return;
 
+            // Same ordering rule as FolderTile_Drop: Handled + deferral must
+            // be taken synchronously, before the first await.
+            e.Handled = true;
             var deferral = e.GetDeferral();
             bool movedAny = false;
+            var showUnsupportedTypeFeedback = false;
             Exception failure = null;
 
             try
             {
+                var hadStorageItems = HomePageDragDropHelper.HasStorageItems(e.DataView);
                 var libraryPaths = await HomePageDragDropHelper.GetLibraryTilePathsAsync(e.DataView);
-                var pdfPaths = await HomePageDragDropHelper.GetDroppedImportablePathsAsync(e.DataView);
+                var pdfPayload = await HomePageDragDropHelper.GetDroppedImportablePayloadAsync(e.DataView);
+                var pdfPaths = pdfPayload.ImportablePaths;
 
-                if (libraryPaths.Length > 0 && IsInsideFolder)
+                if (libraryPaths.Length > 0)
                 {
+                    // Internal library drag onto empty page space. The
+                    // resolved target is the folder currently being viewed
+                    // (empty id = library root). A tile dropped in the folder
+                    // or root it already lives in must be a no-op: the old
+                    // code called MoveToFolder unconditionally, which always
+                    // returns true and re-stamps LastOpenedUtc even when
+                    // nothing changed — and at root the same payload fell
+                    // into the import branch below, where AddOrPromote
+                    // re-promoted the tile in place. Both paths surfaced a
+                    // misleading "moved" toast. Membership in the target is
+                    // resolved once per drop, canonicalized on BOTH sides —
+                    // the payload paths inside NormalizePaths, the stored
+                    // member paths here — or a same-file path spelled
+                    // differently (relative, embedded .., trailing slash)
+                    // misses the set and hits MoveToFolder anyway.
+                    var targetMembers = new HashSet<string>(
+                        RecentFilesService.GetLibraryEntries(_currentFolderId)
+                            .Where(entry => entry.IsFile)
+                            .Select(entry => HomePageDragDropHelper.CanonicalizePath(entry.Path)),
+                        StringComparer.OrdinalIgnoreCase);
+
                     foreach (var filePath in libraryPaths)
+                    {
+                        // MoveToFolder creates an entry when the path is not
+                        // already in the library, so a stale drag payload for
+                        // a deleted file would otherwise fabricate a phantom
+                        // tile. Existing members are no-ops either way.
+                        if (!File.Exists(filePath) || targetMembers.Contains(filePath))
+                            continue;
+
                         movedAny = RecentFilesService.MoveToFolder(filePath, _currentFolderId) || movedAny;
+                    }
                 }
                 else if (pdfPaths.Length > 0)
                 {
@@ -1823,6 +2344,24 @@ namespace Caelum.Pages
                     var targetName = IsInsideFolder ? _currentFolderName : LocalizationService.Get("Home.LibraryRoot");
                     GetMainWindow()?.ShowToast(LocalizationService.Format("Home.MovedToFolder", targetName), "\uE8B7");
                 }
+
+                // The hover probe can only see that SOME storage payload
+                // exists. Once the async Drop enumeration proves part or all
+                // of it unimportable, say so instead of letting the positive
+                // Copy affordance dead-end: an all-unsupported payload feeds
+                // the original no-import feedback, and a MIXED payload —
+                // some files imported behind a success toast, some skipped —
+                // must not let the unsupported ones vanish silently either.
+                // The skipped count only applies when no library-tile payload
+                // drove the drop: in-app tile drags also carry their files as
+                // StorageItems for the Explorer drag-out, and those files are
+                // moved by the branch above, not skipped.
+                if (libraryPaths.Length == 0 &&
+                    (pdfPayload.UnsupportedItemCount > 0 ||
+                     (!movedAny && hadStorageItems && pdfPaths.Length == 0)))
+                {
+                    showUnsupportedTypeFeedback = true;
+                }
             }
             catch (Exception ex)
             {
@@ -1836,8 +2375,9 @@ namespace Caelum.Pages
             if (failure != null)
                 await ShowDialogAsync(LocalizationService.Get("Common.Error"),
                     LocalizationService.Format("Home.OperationFailed", failure.Message));
-
-            e.Handled = true;
+            else if (showUnsupportedTypeFeedback)
+                await ShowDialogAsync(LocalizationService.Get("Common.Error"),
+                    LocalizationService.Get("Home.ErrorUnsupportedType"));
         }
 
         /// <summary>
@@ -1931,6 +2471,13 @@ namespace Caelum.Pages
         }
 
         // ── Smooth wheel scroll (WPF CompositionTarget.Rendering port) ──────
+        //
+        // The animation is deliberately owned by this page rather than by a
+        // fire-and-forget compositor ChangeView: every frame is cancellable,
+        // unload unhooks the static Rendering event, and user input/content
+        // rebuilds can resynchronize to the real ScrollViewer offset. The
+        // 180 ms duration is retained from the WPF gesture math; this is a
+        // continuous input response, not a semantic reveal motion token.
 
         private double _targetVerticalOffset;
         private bool _smoothScrollInitialized;
@@ -1939,6 +2486,7 @@ namespace Caelum.Pages
         private DateTime _scrollAnimationStartTime;
         private TimeSpan _scrollAnimationDuration;
         private bool _isScrollAnimating;
+        private bool _isScrollSurfaceLoaded;
 
         private void HomeScrollViewer_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
@@ -1947,27 +2495,46 @@ namespace Caelum.Pages
             // run through the eased animation below.
             e.Handled = true;
 
-            if (!_smoothScrollInitialized)
+            var scrollViewer = HomeScrollViewer;
+            if (scrollViewer == null || !_isScrollSurfaceLoaded)
+                return;
+
+            // While idle, the real ScrollViewer offset is the only trustworthy
+            // baseline (the user may have dragged the scrollbar, touched the
+            // surface, or layout may have clamped the extent). While animating,
+            // keep accumulating from the existing gesture target so rapid wheel
+            // input neither queues nor loses distance already requested.
+            if (!_smoothScrollInitialized || !_isScrollAnimating)
             {
-                _targetVerticalOffset = HomeScrollViewer.VerticalOffset;
+                if (!_isScrollAnimating)
+                    _targetVerticalOffset = scrollViewer.VerticalOffset;
                 _smoothScrollInitialized = true;
             }
 
-            var wheelDelta = e.GetCurrentPoint(HomeScrollViewer).Properties.MouseWheelDelta;
+            var wheelDelta = e.GetCurrentPoint(scrollViewer).Properties.MouseWheelDelta;
             double scrollAmount = -wheelDelta * 0.8;
-            _targetVerticalOffset = Math.Max(0,
-                Math.Min(HomeScrollViewer.ScrollableHeight, _targetVerticalOffset + scrollAmount));
+            double scrollableHeight = Math.Max(0.0, scrollViewer.ScrollableHeight);
+            double targetOffset = Math.Max(0.0,
+                Math.Min(scrollableHeight, _targetVerticalOffset + scrollAmount));
+            _targetVerticalOffset = targetOffset;
 
-            _scrollAnimationTarget = _targetVerticalOffset;
-            _scrollAnimationStart = HomeScrollViewer.VerticalOffset;
+            if (Math.Abs(targetOffset - scrollViewer.VerticalOffset) < 0.1)
+            {
+                CancelSmoothScrollAnimation(syncTargetToCurrentOffset: true);
+                return;
+            }
+
+            _scrollAnimationTarget = targetOffset;
+            _scrollAnimationStart = scrollViewer.VerticalOffset;
             _scrollAnimationStartTime = DateTime.UtcNow;
             _scrollAnimationDuration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(180));
 
-            if (_scrollAnimationDuration == TimeSpan.Zero)
+            if (!WinUiThemeService.ShouldAnimate || _scrollAnimationDuration == TimeSpan.Zero)
             {
-                _isScrollAnimating = false;
-                CompositionTarget.Rendering -= HomeCompositionTarget_Rendering;
-                HomeScrollViewer.ChangeView(null, _scrollAnimationTarget, null, disableAnimation: true);
+                CancelSmoothScrollAnimation(syncTargetToCurrentOffset: false);
+                scrollViewer.ChangeView(null, targetOffset, null, disableAnimation: true);
+                _targetVerticalOffset = targetOffset;
+                _scrollAnimationStart = targetOffset;
                 return;
             }
 
@@ -1980,11 +2547,23 @@ namespace Caelum.Pages
 
         private void HomeCompositionTarget_Rendering(object sender, object e)
         {
+            var scrollViewer = HomeScrollViewer;
+            if (!_isScrollAnimating)
+            {
+                CompositionTarget.Rendering -= HomeCompositionTarget_Rendering;
+                return;
+            }
+
+            if (scrollViewer == null || !_isScrollSurfaceLoaded)
+            {
+                CancelSmoothScrollAnimation(syncTargetToCurrentOffset: false);
+                return;
+            }
+
             if (_scrollAnimationDuration == TimeSpan.Zero || !WinUiThemeService.ShouldAnimate)
             {
-                HomeScrollViewer.ChangeView(null, _scrollAnimationTarget, null, disableAnimation: true);
-                _isScrollAnimating = false;
-                CompositionTarget.Rendering -= HomeCompositionTarget_Rendering;
+                scrollViewer.ChangeView(null, _scrollAnimationTarget, null, disableAnimation: true);
+                CompleteSmoothScrollAnimation(_scrollAnimationTarget);
                 return;
             }
 
@@ -1992,14 +2571,61 @@ namespace Caelum.Pages
             double progress = Math.Min(1.0, elapsed.TotalMilliseconds / _scrollAnimationDuration.TotalMilliseconds);
             double easedProgress = 1.0 - Math.Pow(1.0 - progress, 3);
 
-            double currentOffset = _scrollAnimationStart + (_scrollAnimationTarget - _scrollAnimationStart) * easedProgress;
-            HomeScrollViewer.ChangeView(null, currentOffset, null, disableAnimation: true);
+            double currentOffset = progress >= 1.0
+                ? _scrollAnimationTarget
+                : _scrollAnimationStart + (_scrollAnimationTarget - _scrollAnimationStart) * easedProgress;
+            scrollViewer.ChangeView(null, currentOffset, null, disableAnimation: true);
 
             if (progress >= 1.0)
-            {
-                _isScrollAnimating = false;
-                CompositionTarget.Rendering -= HomeCompositionTarget_Rendering;
-            }
+                CompleteSmoothScrollAnimation(_scrollAnimationTarget);
+        }
+
+        private void HomeScrollViewer_UserPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            // A pointer press means the user is taking ownership of the surface
+            // (scrollbar drag, touch/pen pan, or tile interaction). Stop writing
+            // offsets and adopt the live offset as the next wheel baseline.
+            if (_isScrollAnimating)
+                CancelSmoothScrollAnimation(syncTargetToCurrentOffset: true);
+        }
+
+        private void HomeScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+        {
+            // Frames issued by our own animation must not rewrite the gesture
+            // target. Once the surface is idle, the final real offset becomes
+            // the baseline for the next wheel notch.
+            if (_isScrollAnimating || e.IsIntermediate || HomeScrollViewer == null)
+                return;
+
+            double currentOffset = HomeScrollViewer.VerticalOffset;
+            _targetVerticalOffset = currentOffset;
+            _scrollAnimationTarget = currentOffset;
+            _scrollAnimationStart = currentOffset;
+            _smoothScrollInitialized = true;
+        }
+
+        private void CompleteSmoothScrollAnimation(double finalOffset)
+        {
+            _isScrollAnimating = false;
+            CompositionTarget.Rendering -= HomeCompositionTarget_Rendering;
+            _targetVerticalOffset = finalOffset;
+            _scrollAnimationTarget = finalOffset;
+            _scrollAnimationStart = finalOffset;
+        }
+
+        private void CancelSmoothScrollAnimation(bool syncTargetToCurrentOffset)
+        {
+            _isScrollAnimating = false;
+            CompositionTarget.Rendering -= HomeCompositionTarget_Rendering;
+
+            if (!syncTargetToCurrentOffset || HomeScrollViewer == null)
+                return;
+
+            double currentOffset = HomeScrollViewer.VerticalOffset;
+            _targetVerticalOffset = currentOffset;
+            _scrollAnimationTarget = currentOffset;
+            _scrollAnimationStart = currentOffset;
+            _smoothScrollInitialized = true;
         }
     }
 }

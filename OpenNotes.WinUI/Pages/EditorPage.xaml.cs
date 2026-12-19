@@ -91,6 +91,11 @@ namespace Caelum.Pages
         private int _completedLoadSessionId;
         private bool _isHostActive = true;
         private bool _resourcesReleased;
+        // Incremented on every Loaded. Deferred unload teardown captures the
+        // generation so a quick unload/re-attach cycle can abandon release
+        // before the irreversible cleanup boundary instead of disposing a
+        // live re-attached editor underneath the user.
+        private int _attachGeneration;
         private AppSettings _applicationSettings;
         private string CurrentPerformanceMode
             => PdfRenderPolicy.NormalizeMode(_applicationSettings?.PerformanceMode);
@@ -320,6 +325,19 @@ namespace Caelum.Pages
         private readonly HashSet<int> _pagesRenderedAtScale = new();
         private double _zoomLevel = 1.0;
         private double _lastRenderedDpiScale = 1.0;
+        // V7 review note: the zoom and scroll re-render passes intentionally
+        // keep SEPARATE cancellation tokens. Merging them reads as a trivial
+        // win (one pass cancels the other), but the passes are not
+        // equivalent — the scroll tick owns initial renders
+        // (_pagesInitiallyRendered) AND zoom-scale backfill, while the zoom
+        // tick only re-renders scale and never backfills initial pages, so a
+        // zoom pass cancelling an in-flight scroll pass could strand pages
+        // with no initial bitmap when no further scroll input arrives.
+        // Overlapping passes stay benign because every PageSource assignment
+        // is cancellation-gated immediately before the write, the
+        // scale/initial bookkeeping (Add-before/Contains-skip) makes repeat
+        // work converge instead of ping-ponging, and both paths read the
+        // live zoom at render time through the same rasterizer.
         private CancellationTokenSource _reRenderCts;
         private CancellationTokenSource _scrollReRenderCts;
         private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _zoomRenderDebounceTimer;
@@ -372,6 +390,12 @@ namespace Caelum.Pages
         // The recorded pre-immersive chrome state lets repeated toggles
         // restore cleanly — the overlays are hidden purely visually
         // (Opacity 0 + IsHitTestVisible false), so nothing reflows.
+        // V7 review: opacity-hidden chrome is still keyboard-focusable and
+        // invokable, so the hide now ALSO removes the shell from the
+        // focus/invocation surface — the toolbar collapses (overlay chrome,
+        // still zero reflow) and the rail/search panels disable, which
+        // leaves their own Visibility state machines untouched. The
+        // enabled-state snapshot pair restores exactly on exit.
         private bool _isImmersiveMode;
         private double _preImmersiveToolbarOpacity = 1.0;
         private bool _preImmersiveToolbarHitTestVisible = true;
@@ -379,6 +403,8 @@ namespace Caelum.Pages
         private bool _preImmersiveSidebarHitTestVisible = true;
         private double _preImmersiveSearchOpacity = 1.0;
         private bool _preImmersiveSearchHitTestVisible = true;
+        private bool _preImmersiveSidebarIsEnabled = true;
+        private bool _preImmersiveSearchIsEnabled = true;
 
         // ── Search ──────────────────────────────────────────────────────────
         private readonly List<PdfSearchResult> _pdfSearchResults = new();
@@ -402,6 +428,14 @@ namespace Caelum.Pages
         private bool _suppressPageJumpTextChanged;
         private string _pageJumpOpeningValue = "1";
         private string _pageJumpValidationMessage;
+        // Animated ChangeView does not expose a completion token. While a
+        // discrete page jump is in flight this target is the effective page
+        // for command consumers (next/previous, select-all, export, insert,
+        // rotate); the first settled ViewChanged frame or a superseding user
+        // view change clears it deterministically.
+        private int? _pendingPageJumpIndex;
+        private double _pendingPageJumpTargetOffset;
+        private float _pendingPageJumpZoomFactor = 1.0f;
 
         // ── Context menu (built in code for localization refresh) ───────────
         private MenuFlyout _pageContextMenu;
@@ -421,25 +455,12 @@ namespace Caelum.Pages
             _applicationSettings = AppSettingsService.Load();
             ApplySettingsToToolState();
 
-            // Undo/redo shortcuts — the accelerators live on the buttons so
-            // they share the buttons' enabled state (empty stack = inert).
-            UndoButton.KeyboardAccelerators.Add(new KeyboardAccelerator
-            {
-                Key = VirtualKey.Z,
-                Modifiers = VirtualKeyModifiers.Control,
-            });
-            RedoButton.KeyboardAccelerators.Add(new KeyboardAccelerator
-            {
-                Key = VirtualKey.Y,
-                Modifiers = VirtualKeyModifiers.Control,
-            });
-            // WPF parity: Ctrl+Shift+Z is the second REDO chord, not undo
-            // (EditorPage_KeyDown → PerformRedoAsync).
-            RedoButton.KeyboardAccelerators.Add(new KeyboardAccelerator
-            {
-                Key = VirtualKey.Z,
-                Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift,
-            });
+            // Undo/redo chords are routed centrally through
+            // EditorPage_PreviewKeyDown rather than button keyboard
+            // accelerators. Accelerators bypass the loading-overlay and
+            // text-input ownership gates; the central path preserves native
+            // text undo inside TextBox controls and keeps immersive mode
+            // working while the toolbar is collapsed.
 
             _zoomRenderDebounceTimer = DispatcherQueue.CreateTimer();
             _zoomRenderDebounceTimer.Interval = TimeSpan.FromMilliseconds(250);
@@ -457,8 +478,11 @@ namespace Caelum.Pages
             // handlers resolve the page under the cursor themselves; drops
             // over chrome land on the first visible page.
             EditorRootGrid.AllowDrop = true;
+            EditorRootGrid.DragEnter += EditorPage_DragEnter;
             EditorRootGrid.DragOver += EditorPage_DragOver;
+            EditorRootGrid.DragLeave += EditorPage_DragLeave;
             EditorRootGrid.Drop += EditorPage_Drop;
+            PdfScrollViewer.ViewChanging += PdfScrollViewer_ViewChanging;
             // WPF ThumbnailListBox drag wiring parity — a manual
             // StartDragAsync drag (built-in CanReorderItems would mutate
             // SidebarPageItems before the lease pipeline could validate the
@@ -581,6 +605,7 @@ namespace Caelum.Pages
 
         private void EditorPage_Loaded(object sender, RoutedEventArgs e)
         {
+            Interlocked.Increment(ref _attachGeneration);
             if (!_languageChangedSubscribed)
             {
                 LocalizationService.LanguageChanged += EditorPage_LanguageChanged;
@@ -649,7 +674,7 @@ namespace Caelum.Pages
                 return;
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (!_isHostActive || _resourcesReleased)
+                if (!_isHostActive || _resourcesReleased || _pageControls.Any(page => page.Ink.IsCollectingInk))
                     return;
                 ToggleEraserMode();
             });
@@ -778,9 +803,16 @@ namespace Caelum.Pages
             if (button == null)
                 return;
             bool active = button.IsChecked == true;
+            // V7 review: the checked glyph rides over the ThemeSelectionBrush
+            // wash, so the accent brush had no guaranteed contrast against
+            // it — worst in high contrast, where the two brushes are
+            // unrelated system colors. ThemeSelectionForegroundBrush is the
+            // selection wash's designed pairing (contrast-floored in the
+            // theme service, system-derived under HC) and already pairs with
+            // the same wash on the home shell + the popup toggles below.
             button.Foreground = ResolveThemeBrush(
-                active ? "ThemeAccentBrush" : "ThemeTextBrush",
-                active ? Color.FromArgb(0xFF, 0x25, 0x63, 0xEB)
+                active ? "ThemeSelectionForegroundBrush" : "ThemeTextBrush",
+                active ? Color.FromArgb(0xFF, 0x1E, 0x40, 0xAF)
                        : Color.FromArgb(0xFF, 0x1F, 0x24, 0x2B));
         }
 
@@ -996,12 +1028,105 @@ namespace Caelum.Pages
 
         // ── Document load ───────────────────────────────────────────────────
 
+        /// <summary>
+        /// Detaches the editor-side event surface of one outgoing page before
+        /// it is dropped from <see cref="_pageControls"/>. WPF ran the same
+        /// sweep in <c>DetachAllPageControlEvents</c>; WinUI subscriptions are
+        /// the exact inverse of <see cref="AddPdfPage"/>. The page-local
+        /// <c>ReleaseResources</c> call then stops gestures/reveal timers that
+        /// the control owns internally.
+        /// </summary>
+        private void DetachPdfPageControlEvents(PdfPageControl pageControl)
+        {
+            if (pageControl == null)
+                return;
+
+            pageControl.StrokeCollected -= PageControl_StrokeCollected;
+            pageControl.StrokeRecognized -= PageControl_StrokeRecognized;
+            pageControl.StrokesErased -= PageControl_StrokesErased;
+            pageControl.InkMutated -= PageControl_InkMutated;
+            pageControl.ShapeCommittedUndoable -= PageControl_ShapeCommittedUndoable;
+            pageControl.HiddenInkCreated -= PageControl_HiddenInkCreated;
+            pageControl.HiddenInksRemoved -= PageControl_HiddenInksRemoved;
+            pageControl.SelectionChanged -= PageControl_SelectionChanged;
+            pageControl.SelectionMoveCompleted -= PageControl_SelectionMoveCompleted;
+            pageControl.SelectionResizeCompleted -= PageControl_SelectionResizeCompleted;
+            pageControl.SelectionRotateCompleted -= PageControl_SelectionRotateCompleted;
+            pageControl.BlankContextRequested -= PageControl_BlankContextRequested;
+            pageControl.TextOverlayPointerPressed -= PageControl_TextOverlayPointerPressed;
+            pageControl.BackgroundPointerPressed -= PageControl_BackgroundPointerPressed;
+            pageControl.StickyNoteActivated -= PageControl_StickyNoteActivated;
+            pageControl.StickyNoteMoved -= PageControl_StickyNoteMoved;
+            pageControl.StickyNoteDeleteRequested -= PageControl_StickyNoteDeleteRequested;
+            pageControl.ImagesChanged -= PageControl_ImagesChanged;
+            pageControl.AreaHighlightCreated -= PageControl_AreaHighlightCreated;
+            pageControl.PdfTextSelectionPointerPressed -= PageControl_PdfTextSelectionPointerPressed;
+            pageControl.PdfTextSelectionPointerMoved -= PageControl_PdfTextSelectionPointerMoved;
+            pageControl.PdfTextSelectionPointerReleased -= PageControl_PdfTextSelectionPointerReleased;
+            pageControl.GetRulerGeometryInPageCoords = null;
+        }
+
+        /// <summary>
+        /// Drops the open focus-session reference without committing it. A
+        /// document reload invalidates the generation the commit path checks,
+        /// but retaining the box/page until a late LostFocus would keep the
+        /// detached subtree alive and let clipboard/delete paths resolve it.
+        /// </summary>
+        private void RetireTextEditSessionForDocumentLoad()
+        {
+            _textEditSessionTextBox = null;
+            _textEditSessionOriginalText = null;
+            _textEditSessionPage = null;
+            _textEditSessionId = 0;
+        }
+
+        /// <summary>
+        /// Load-time interaction boundary (WPF <c>LoadPdf</c> parity): close
+        /// transient UI, retire every editor-owned reference into the outgoing
+        /// page tree, then detach/release those page controls BEFORE the tree
+        /// and <see cref="_pageControls"/> are replaced. The undo ledger is
+        /// cleared by the caller immediately afterwards, so no delete/paste/
+        /// undo path should retain a detached page as its target.
+        /// </summary>
+        private void PrepareInteractionStateForDocumentLoad()
+        {
+            CloseTransientUi("load");
+            ClearPdfTextSelection();
+            ClearPendingPageJump();
+
+            // CloseTransientUi already runs both cancellation paths; the
+            // explicit idempotent calls keep this boundary complete if the
+            // transient sweep's composition changes later.
+            CancelTextBoxDrag(restoreBounds: true);
+            CancelTextResize(restoreBounds: true);
+            RetireTextEditSessionForDocumentLoad();
+            DeselectTextBox();
+            RemoveInlineTextBoxToolbar();
+
+            foreach (var page in _pageControls)
+            {
+                if (page.HasSelection)
+                    page.ClearSelection();
+                DetachPdfPageControlEvents(page);
+                page.ReleaseResources();
+                // Clear the host back-reference only AFTER cancellation:
+                // ReleaseActivePointer needs it to restore the manipulation
+                // mode captured when the pen stroke began.
+                page.Ink.PenManipulationHost = null;
+            }
+
+            _activeSelectionPage = null;
+            _lastClickedPage = null;
+            _lastClickedPoint = default;
+        }
+
         private async Task LoadPdfAsync(string filePath)
         {
             // WPF LoadPdf head: retire an armed/in-flight thumbnail drag
             // before the new session supersedes every lease it validated.
             ClearThumbnailDropIndicator();
             ResetThumbnailDragState();
+            CloseTransientUi("load");
             var sessionId = Interlocked.Increment(ref _loadSessionId);
             _documentOperationSession.Begin(sessionId, filePath, _pdfService);
             using var operationLease = _documentOperationSession.Capture(sessionId, filePath, _pdfService);
@@ -1021,6 +1146,7 @@ namespace Caelum.Pages
             _lastRenderedDpiScale = 1.0;
             _pagesRenderedAtScale.Clear();
             _isPageJumpEditing = false;
+            ClearPendingPageJump();
             InvalidateBookmarkCache();
 
             try
@@ -1035,6 +1161,7 @@ namespace Caelum.Pages
                 // path lease — and a faulted save is only observed: the
                 // reload discards the coordinator's generation state anyway.
                 await DrainInFlightDocumentSaveAsync();
+                PrepareInteractionStateForDocumentLoad();
                 _currentPdfPath = filePath;
                 SetCompatProbeText(filePath);
                 PagesContainer.Children.Clear();
@@ -1054,13 +1181,6 @@ namespace Caelum.Pages
                 // covers the save that was already in flight.
                 _documentSaveCoordinator.Reset();
                 SyncDirtyStateMirror();
-                // Task 8: retire any live text/sticky edit session before the
-                // page controls are replaced — their containers die with the
-                // old document.
-                CancelStickyNoteEdit();
-                DeselectTextBox();
-                RemoveInlineTextBoxToolbar();
-                _lastClickedPage = null;
                 SidebarPageItems.Clear();
                 SidebarBookmarkItems.Clear();
                 _sidebarOutlineItems.Clear();
@@ -1134,6 +1254,7 @@ namespace Caelum.Pages
                 Height = size.Height,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
+            pageControl.Ink.PenManipulationHost = PagesContainer;
             AutomationProperties.SetAutomationId(pageControl, $"PdfPageControl.{index}");
             AutomationProperties.SetName(pageControl, LocalizationService.Format("Editor.PageNumber", index + 1));
 
@@ -1236,8 +1357,14 @@ namespace Caelum.Pages
                 BorderBrush = ResolveThemeBrush("ThemeDangerBrush", Color.FromArgb(0xFF, 0xB4, 0x23, 0x18)),
                 Foreground = ResolveThemeBrush("ThemeDangerBrush", Color.FromArgb(0xFF, 0xB4, 0x23, 0x18)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusPill", 12),
+                // V7 review: starts Visible-but-unrevealed (transparent AND
+                // hit-test-off) so the keyboard tab stop exists — the
+                // visibility gate is the page-count check in
+                // UpdateDeleteVisibility below, never pointer presence.
                 Visibility = Visibility.Collapsed,
+                Opacity = 0.0,
+                IsHitTestVisible = false,
             };
             var deleteLabel = new TextBlock
             {
@@ -1256,22 +1383,49 @@ namespace Caelum.Pages
             deleteButton.Content = deleteContent;
             ToolTipService.SetToolTip(deleteButton, LocalizationService.Get("Editor.DeletePageTooltip"));
             AutomationProperties.SetAutomationId(deleteButton, $"Editor.PageDeleteButton.{pageControl.PageIndex}");
+            // V7 review: icon+text content gives UIA no usable fallback
+            // name — stamp the localized label explicitly.
+            AutomationProperties.SetName(deleteButton, LocalizationService.Get("Editor.DeletePageTooltip"));
             CursorExtensions.SetHand(deleteButton, true);
 
+            // V7 review: a Collapsed-until-pointer-hover button is
+            // unreachable by keyboard — it never enters the tab order and
+            // no focus can ever land to reveal it. The button now stays
+            // Visible and transparent instead (opacity-hidden + hit-test
+            // off, so it neither paints nor eats strokes in the page
+            // corner) and reveals on hover OR focus: tabbing onto it is
+            // itself the reveal gesture, and screen readers announce the
+            // named button as it appears. Single-page documents still
+            // collapse it outright — deletion is impossible there, so the
+            // tab stop must not exist.
             bool hostHovered = false;
             bool buttonHovered = false;
+            bool buttonFocused = false;
             void UpdateDeleteVisibility()
             {
-                // WPF parity: Hidden(→Collapsed) while >1 page and not
-                // hovered, Collapsed outright on single-page documents.
-                bool show = (hostHovered || buttonHovered) && _pageControls.Count > 1;
-                deleteButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                if (_pageControls.Count <= 1)
+                {
+                    deleteButton.Visibility = Visibility.Collapsed;
+                    return;
+                }
+                deleteButton.Visibility = Visibility.Visible;
+                bool revealed = hostHovered || buttonHovered || buttonFocused;
+                deleteButton.Opacity = revealed ? 1.0 : 0.0;
+                deleteButton.IsHitTestVisible = revealed;
             }
 
             host.PointerEntered += (_, _) => { hostHovered = true; UpdateDeleteVisibility(); };
             host.PointerExited += (_, _) => { hostHovered = false; UpdateDeleteVisibility(); };
             deleteButton.PointerEntered += (_, _) => { buttonHovered = true; UpdateDeleteVisibility(); };
             deleteButton.PointerExited += (_, _) => { buttonHovered = false; UpdateDeleteVisibility(); };
+            deleteButton.GotFocus += (_, _) => { buttonFocused = true; UpdateDeleteVisibility(); };
+            deleteButton.LostFocus += (_, _) => { buttonFocused = false; UpdateDeleteVisibility(); };
+            // The page-count gate must re-evaluate when pages come and go,
+            // not only on hover/focus — RefreshPageDeleteButtons invokes
+            // this closure through the tag after every structural change
+            // (the closure travels with its button; no parallel bookkeeping).
+            deleteButton.Tag = (Action)UpdateDeleteVisibility;
+            UpdateDeleteVisibility();
 
             deleteButton.Click += async (_, _) =>
             {
@@ -1325,10 +1479,17 @@ namespace Caelum.Pages
                 BorderBrush = ResolveThemeBrush("ThemeAccentBrush", Color.FromArgb(0xFF, 0x25, 0x63, 0xEB)),
                 Foreground = ResolveThemeBrush("ThemeAccentBrush", Color.FromArgb(0xFF, 0x25, 0x63, 0xEB)),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusPill", 12),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Visibility = Visibility.Collapsed,
+                // V7 review: same keyboard-reachability contract as the page
+                // delete button — permanently Visible so the tab stop
+                // exists, transparent + hit-test-off until hover or focus
+                // reveals it (focus IS the reveal gesture). There is no
+                // count gate here: inserting is always possible.
+                Visibility = Visibility.Visible,
+                Opacity = 0.0,
+                IsHitTestVisible = false,
                 Padding = new Thickness(0),
             };
             var plusIcon = new LucideIcon { Kind = "Plus", Width = 17, Height = 17 };
@@ -1336,23 +1497,29 @@ namespace Caelum.Pages
             insertButton.Content = plusIcon;
             ToolTipService.SetToolTip(insertButton, LocalizationService.Get("Editor.InsertPageHereTooltip"));
             AutomationProperties.SetAutomationId(insertButton, $"Editor.PageInsertButton.{insertIndex}");
+            // V7 review: icon-only content has no UIA fallback name.
+            AutomationProperties.SetName(insertButton, LocalizationService.Get("Editor.InsertPageHereTooltip"));
             CursorExtensions.SetHand(insertButton, true);
 
             bool zoneHovered = false;
             bool buttonHovered = false;
+            bool buttonFocused = false;
             void UpdateInsertVisibility()
             {
-                bool show = zoneHovered || buttonHovered;
+                bool show = zoneHovered || buttonHovered || buttonFocused;
                 guideLine.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
                 if (show)
                     guideLine.Background = ResolveThemeBrush("ThemeAccentBrush", Color.FromArgb(0xFF, 0x25, 0x63, 0xEB));
-                insertButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                insertButton.Opacity = show ? 1.0 : 0.0;
+                insertButton.IsHitTestVisible = show;
             }
 
             zone.PointerEntered += (_, _) => { zoneHovered = true; UpdateInsertVisibility(); };
             zone.PointerExited += (_, _) => { zoneHovered = false; UpdateInsertVisibility(); };
             insertButton.PointerEntered += (_, _) => { buttonHovered = true; UpdateInsertVisibility(); };
             insertButton.PointerExited += (_, _) => { buttonHovered = false; UpdateInsertVisibility(); };
+            insertButton.GotFocus += (_, _) => { buttonFocused = true; UpdateInsertVisibility(); };
+            insertButton.LostFocus += (_, _) => { buttonFocused = false; UpdateInsertVisibility(); };
 
             insertButton.Click += async (_, _) =>
             {
@@ -1386,14 +1553,23 @@ namespace Caelum.Pages
             foreach (var button in _pageDeleteButtons)
             {
                 ToolTipService.SetToolTip(button, LocalizationService.Get("Editor.DeletePageTooltip"));
+                AutomationProperties.SetName(button, LocalizationService.Get("Editor.DeletePageTooltip"));
                 if (button.Content is StackPanel panel
                     && panel.Children.Count > 1
                     && panel.Children[1] is TextBlock label)
                     label.Text = LocalizationService.Get("Editor.DeletePageTooltip");
+                // Re-run the visibility state machine — the page-count gate
+                // inside it (V7: collapse only when deletion is impossible)
+                // follows structural changes, not just hover/focus events.
+                if (button.Tag is Action refreshVisibility)
+                    refreshVisibility();
             }
 
             foreach (var button in _pageInsertButtons)
+            {
                 ToolTipService.SetToolTip(button, LocalizationService.Get("Editor.InsertPageHereTooltip"));
+                AutomationProperties.SetName(button, LocalizationService.Get("Editor.InsertPageHereTooltip"));
+            }
         }
 
         /// <summary>
@@ -1753,10 +1929,47 @@ namespace Caelum.Pages
 
         // ── Scroll / view tracking ──────────────────────────────────────────
 
+        private void ClearPendingPageJump()
+        {
+            _pendingPageJumpIndex = null;
+            _pendingPageJumpTargetOffset = 0;
+            _pendingPageJumpZoomFactor = 1.0f;
+        }
+
+        private void SetPendingPageJump(int pageIndex, double targetOffset)
+        {
+            _pendingPageJumpIndex = pageIndex;
+            double scrollableHeight = PdfScrollViewer.ScrollableHeight;
+            _pendingPageJumpTargetOffset = scrollableHeight > 0
+                ? Math.Min(targetOffset, scrollableHeight)
+                : targetOffset;
+            _pendingPageJumpZoomFactor = PdfScrollViewer.ZoomFactor;
+        }
+
+        /// <summary>
+        /// A user manipulation with a different rest position/zoom supersedes
+        /// a smooth jump immediately; command consumers must not keep using
+        /// the old target while the user takes over the viewport. A matching
+        /// FinalView is the jump itself (or a jump superseding an older jump),
+        /// so it leaves the pending target intact.
+        /// </summary>
+        private void PdfScrollViewer_ViewChanging(object sender, ScrollViewerViewChangingEventArgs e)
+        {
+            if (_pendingPageJumpIndex == null || e.FinalView == null)
+                return;
+
+            bool sameTarget = Math.Abs(e.FinalView.VerticalOffset - _pendingPageJumpTargetOffset) <= 1.0;
+            bool sameZoom = Math.Abs(e.FinalView.ZoomFactor - _pendingPageJumpZoomFactor) <= 0.001f;
+            if (!sameTarget || !sameZoom)
+                ClearPendingPageJump();
+        }
+
         private void PdfScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
         {
             // Sync native zoom (pinch / ScrollViewer-owned zoom gestures)
-            // back into the shell's zoom contract.
+            // back into the shell's zoom contract. Stays per-frame: the
+            // label must track live pinch zoom (and the documented
+            // zoom-in-label-110 race reads it mid-settle).
             double factor = PdfScrollViewer.ZoomFactor;
             if (Math.Abs(factor - _zoomLevel) > 0.0001)
             {
@@ -1765,13 +1978,33 @@ namespace Caelum.Pages
                 ScheduleReRenderForZoom();
             }
 
-            UpdatePageNumberIndicator();
-            UpdateBookmarkButton();
+            // V7 review: ViewChanged fires every frame of an animated
+            // scroll, and the sync chain below is O(pages + thumbnails)
+            // per invocation — the page indicator spun through every
+            // intermediate page during smooth jumps while paying the
+            // bookmark lookup + toolbar visibility walk 60×/s. The
+            // expensive sync now runs on the SETTLED frame only; nothing
+            // user-visible depends on mid-flight values (the jump path
+            // pins its target index up front), and user-driven wheel/drag
+            // scrolls update the moment the view comes to rest.
+            if (!e.IsIntermediate)
+            {
+                // A settled frame ends the current view-change chain. User
+                // manipulation normally retires a pending jump even earlier
+                // in ViewChanging; this final frame is the deterministic
+                // completion/cancellation fallback so the live viewport owns
+                // current-page truth again. A newer jump replaces the target
+                // when it starts; the next settled frame is still the safe
+                // deterministic boundary back to viewport-derived state.
+                ClearPendingPageJump();
+                UpdatePageNumberIndicator();
+                UpdateBookmarkButton();
 
-            // Task 8: the floating text toolbar tracks the selected box —
-            // hide it while the box is scrolled out of the viewport and
-            // re-position it once visible again (WPF parity).
-            UpdateSelectedTextBoxPopupVisibility(false);
+                // Task 8: the floating text toolbar tracks the selected box —
+                // hide it while the box is scrolled out of the viewport and
+                // re-position it once visible again (WPF parity).
+                UpdateSelectedTextBoxPopupVisibility(false);
+            }
 
             if (!_isHostActive || _resourcesReleased)
                 return;
@@ -1857,6 +2090,11 @@ namespace Caelum.Pages
             if (Math.Abs(_zoomLevel - oldZoom) < 0.0001)
                 return;
 
+            // Zooming remaps every page offset and cancels the meaning of an
+            // in-flight smooth jump target. Clear centrally before the
+            // instant programmatic view change; user pinch zoom reaches the
+            // same state through the ViewChanging mismatch guard.
+            ClearPendingPageJump();
             double contentX = (PdfScrollViewer.HorizontalOffset + viewportPoint.X) / oldZoom;
             double contentY = (PdfScrollViewer.VerticalOffset + viewportPoint.Y) / oldZoom;
             double newOffsetX = Math.Max(0, contentX * _zoomLevel - viewportPoint.X);
@@ -1919,15 +2157,35 @@ namespace Caelum.Pages
         {
             if (ZoomLabel == null)
                 return;
-            ZoomLabel.Text = $"{(int)Math.Round(_zoomLevel * 100)}%";
+            string zoomPercentText = $"{(int)Math.Round(_zoomLevel * 100)}%";
+            ZoomLabel.Content = zoomPercentText;
             // UIA parity with the WPF shell: the label's accessible name IS
             // the current percentage (the edit hint rides on the tooltip).
-            AutomationProperties.SetName(ZoomLabel, ZoomLabel.Text);
+            AutomationProperties.SetName(ZoomLabel, zoomPercentText);
         }
 
         private void ZoomLabel_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            ShowZoomTextBoxEditor();
+        }
+
+        /// <summary>
+        /// V7 review: the zoom label is an invokable Button now, so keyboard
+        /// users open the same inline editor through Enter/Space. A mouse
+        /// tap raises Tapped AND Click back-to-back — the visibility guard
+        /// keeps the paired invocation idempotent instead of re-selecting
+        /// the text mid-open.
+        /// </summary>
+        private void ZoomLabel_Click(object sender, RoutedEventArgs e)
+        {
+            ShowZoomTextBoxEditor();
+        }
+
+        private void ShowZoomTextBoxEditor()
+        {
             if (ZoomTextBox == null || ZoomLabel == null)
+                return;
+            if (ZoomTextBox.Visibility == Visibility.Visible)
                 return;
             ZoomTextBox.Text = $"{(int)Math.Round(_zoomLevel * 100)}";
             // WPF parity: the label hides while the inline editor is open
@@ -1943,12 +2201,20 @@ namespace Caelum.Pages
             if (e.Key == VirtualKey.Enter)
             {
                 ApplyZoomFromTextBox();
+                ZoomLabel?.Focus(FocusState.Programmatic);
                 e.Handled = true;
             }
             else if (e.Key == VirtualKey.Escape)
             {
-                // Discard: the label keeps the pre-edit value and reappears.
+                // Discard: collapsing the focused box fires LostFocus, and
+                // the WPF-parity LostFocus path COMMITS — so reseed the
+                // canonical value first; committing the unchanged zoom is
+                // a ZoomAroundPoint no-op, which makes the discard exact
+                // even if the focus settle is asynchronous.
+                if (ZoomTextBox != null)
+                    ZoomTextBox.Text = $"{(int)Math.Round(_zoomLevel * 100)}";
                 HideZoomTextBox();
+                ZoomLabel?.Focus(FocusState.Programmatic);
                 e.Handled = true;
             }
         }
@@ -2009,8 +2275,32 @@ namespace Caelum.Pages
                 return;
 
             double targetOffset = Math.Max(0, GetScaledPageTop(pageIndex) - 12);
-            PdfScrollViewer.ChangeView(null, targetOffset, null, disableAnimation: true);
-            UpdatePageNumberIndicator();
+            SetPendingPageJump(pageIndex, targetOffset);
+            bool changeStarted = PdfScrollViewer.ChangeView(
+                null, targetOffset, null, disableAnimation: !WinUiThemeService.ShouldAnimate);
+            if (!changeStarted)
+            {
+                // V7 ultra-audit: a refused ChangeView means the viewport
+                // never moves — no ViewChanged settle frame is coming.
+                // Stamping the target into the indicator/recentering the
+                // thumbnail anyway would claim a page the user is not
+                // looking at, so clear the pending target AND re-derive
+                // the page state honestly from the live (unchanged) offset
+                // instead of pinning pageIndex. The parameterless
+                // UpdatePageNumberIndicator() is the full refresh chain
+                // here: it re-derives the indicator and internally updates
+                // thumbnail selection + bookmark state.
+                ClearPendingPageJump();
+                UpdatePageNumberIndicator();
+                return;
+            }
+            // V7 review: when motion is on, the smooth scroll has not
+            // finished — the live viewport still reads the PRE-JUMP offset.
+            // Pin the jump target immediately for the indicator AND every
+            // command consumer that asks for the current page; the settled
+            // ViewChanged frame clears the pending target and re-derives the
+            // same index from the live offset afterwards.
+            UpdatePageNumberIndicator(pageIndex);
             UpdateThumbnailSelection(forceCenter: true);
             UpdateBookmarkButton();
         }
@@ -2027,7 +2317,7 @@ namespace Caelum.Pages
                 JumpToPage(Math.Min(_pageControls.Count - 1, GetCurrentPageIndex() + 1));
         }
 
-        private void UpdatePageNumberIndicator()
+        private void UpdatePageNumberIndicator(int? settledPageIndexOverride = null)
         {
             if (PageNumberTextBox == null || PageCountText == null)
                 return;
@@ -2046,7 +2336,10 @@ namespace Caelum.Pages
                 return;
             }
 
-            int currentPageIndex = GetCurrentPageIndex();
+            // The override lets JumpToPage pin the jump target while the
+            // smooth scroll is still in flight (V7); every other caller
+            // derives the index from the live scroll offset as before.
+            int currentPageIndex = settledPageIndexOverride ?? GetCurrentPageIndex();
             int currentPageNumber = currentPageIndex + 1;
 #if DEBUG
             // DEBUG-only smoke seam: the WinUI TextBox UIA Value can lag a
@@ -2071,6 +2364,9 @@ namespace Caelum.Pages
         {
             if (_pageControls.Count == 0)
                 return 0;
+
+            if (_pendingPageJumpIndex is int pendingPageJumpIndex)
+                return Math.Min(pendingPageJumpIndex, _pageControls.Count - 1);
 
             double viewportHeight = PdfScrollViewer.ViewportHeight;
             if (viewportHeight <= 0)
@@ -2650,6 +2946,20 @@ namespace Caelum.Pages
                 {
                     if (!_owner.ValidateDocumentOperationLease(_completedOperationLease))
                         return;
+                    // V7 ultra-audit: the byte restore + reload IS the
+                    // mutation this action ledgers — it already reverted
+                    // the document before this point. The bookmark sidecar
+                    // below is secondary persisted state: when it faults,
+                    // the apply must still count as completed, otherwise
+                    // PerformUndo/Redo read LastOperationSucceeded=false
+                    // and try RestorePoppedSnapshotAction — a deliberate
+                    // no-op because the pre-reload lease is dead by design —
+                    // and the action vanishes from BOTH ledgers even though
+                    // the document visibly reverted (no redo entry, no
+                    // toast). Mark completion as soon as the post-reload
+                    // lease validates; a still-valid lease in the catch is
+                    // the same completed apply.
+                    LastOperationSucceeded = true;
                     PageBookmarkService.Replace(_owner._currentPdfPath, bookmarks);
                     _owner.RefreshBookmarks(_owner._loadSessionId, _owner._currentPdfPath, _completedOperationLease);
                     LastOperationSucceeded = _owner.ValidateDocumentOperationLease(_completedOperationLease);
@@ -3197,8 +3507,33 @@ namespace Caelum.Pages
             // operation session — hand it this lease so it can publish the
             // reloaded session's lease for the staleness check (WPF parity).
             using var operationLease = CaptureDocumentOperationLease(_pdfService);
+            bool snapshotActionRemovedBeforeReload = false;
             if (action is DocumentSnapshotAction snapshotAction)
+            {
                 snapshotAction.SetOperationLease(operationLease);
+                // The reload inside a snapshot apply calls ClearUndoRedoHistory.
+                // Take ownership of exactly this self-contained action first;
+                // otherwise the post-apply Pop runs on the cleared ledger and
+                // the intended undo → redo transfer dies as a swallowed
+                // InvalidOperationException. If the action is refused or faults
+                // before that reload, the original lease still validates and
+                // the action is restored below; after the reload begins, stale
+                // entries are intentionally not resurrected.
+                _undoStack.Pop();
+                snapshotActionRemovedBeforeReload = true;
+                UpdateUndoRedoButtons();
+            }
+
+            void RestorePoppedSnapshotAction()
+            {
+                if (!snapshotActionRemovedBeforeReload)
+                    return;
+                if (!ValidateDocumentOperationLease(operationLease))
+                    return;
+                _undoStack.Push(action);
+                UpdateUndoRedoButtons();
+            }
+
             try
             {
                 await action.UndoAsync();
@@ -3227,9 +3562,15 @@ namespace Caelum.Pages
                       !ValidateDocumentOperationLease(snapshot.CompletedOperationLease)
                     : !ValidateDocumentOperationLease(operationLease))
                 {
+                    RestorePoppedSnapshotAction();
                     return;
                 }
-                _undoStack.Pop();
+                if (!snapshotActionRemovedBeforeReload)
+                {
+                    if (_undoStack.Count == 0 || !ReferenceEquals(_undoStack.Peek(), action))
+                        return;
+                    _undoStack.Pop();
+                }
                 _redoStack.Push(action);
                 UpdateUndoRedoButtons();
                 // WPF parity: an applied undo records a dirty generation so
@@ -3238,6 +3579,7 @@ namespace Caelum.Pages
             }
             catch (Exception ex)
             {
+                RestorePoppedSnapshotAction();
                 if (!ValidateDocumentOperationLease(operationLease))
                     return;
                 GetMainWindow()?.ShowToast(
@@ -3262,8 +3604,28 @@ namespace Caelum.Pages
             CancelTextResize(restoreBounds: true);
             var action = _redoStack.Peek();
             using var operationLease = CaptureDocumentOperationLease(_pdfService);
+            bool snapshotActionRemovedBeforeReload = false;
             if (action is DocumentSnapshotAction snapshotAction)
+            {
                 snapshotAction.SetOperationLease(operationLease);
+                // Mirror the undo path: the snapshot reload clears both
+                // ledger stacks, so this self-contained action must already
+                // be owned locally before ApplyAsync can trigger that clear.
+                _redoStack.Pop();
+                snapshotActionRemovedBeforeReload = true;
+                UpdateUndoRedoButtons();
+            }
+
+            void RestorePoppedSnapshotAction()
+            {
+                if (!snapshotActionRemovedBeforeReload)
+                    return;
+                if (!ValidateDocumentOperationLease(operationLease))
+                    return;
+                _redoStack.Push(action);
+                UpdateUndoRedoButtons();
+            }
+
             try
             {
                 await action.RedoAsync();
@@ -3286,15 +3648,22 @@ namespace Caelum.Pages
                       !ValidateDocumentOperationLease(snapshot.CompletedOperationLease)
                     : !ValidateDocumentOperationLease(operationLease))
                 {
+                    RestorePoppedSnapshotAction();
                     return;
                 }
-                _redoStack.Pop();
+                if (!snapshotActionRemovedBeforeReload)
+                {
+                    if (_redoStack.Count == 0 || !ReferenceEquals(_redoStack.Peek(), action))
+                        return;
+                    _redoStack.Pop();
+                }
                 _undoStack.Push(action);
                 UpdateUndoRedoButtons();
                 ApplyDirtyStateForAction(action);
             }
             catch (Exception ex)
             {
+                RestorePoppedSnapshotAction();
                 if (!ValidateDocumentOperationLease(operationLease))
                     return;
                 GetMainWindow()?.ShowToast(
@@ -4355,11 +4724,113 @@ namespace Caelum.Pages
             => Array.Exists(SupportedImageExtensions,
                 ext => string.Equals(Path.GetExtension(path), ext, StringComparison.OrdinalIgnoreCase));
 
+        // WinRT exposes storage-drop payloads only through an async
+        // enumeration, while routed Handled state must be decided
+        // synchronously. DragEnter therefore probes the payload ahead of
+        // Drop; the generation pair prevents a late probe from a previous
+        // drag overwriting the current one.
+        private int _dropStorageProbeId;
+        private int _completedDropStorageProbeId;
+        private bool _dropStorageProbeInFlight;
+        private IReadOnlyList<string> _completedDropStorageFilePaths;
+
+        private void ResetDropStorageProbe()
+        {
+            Interlocked.Increment(ref _dropStorageProbeId);
+            _completedDropStorageProbeId = 0;
+            _dropStorageProbeInFlight = false;
+            _completedDropStorageFilePaths = null;
+        }
+
+        private async void EditorPage_DragEnter(object sender, DragEventArgs e)
+        {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+            {
+                ResetDropStorageProbe();
+                return;
+            }
+
+            // DragEnter bubbles from nested children. One drag needs one
+            // probe; restarting it for every child transition can leave the
+            // cache unfinished precisely when the user drops.
+            if (_dropStorageProbeInFlight
+                || (_completedDropStorageProbeId != 0
+                    && _completedDropStorageProbeId == Volatile.Read(ref _dropStorageProbeId)))
+            {
+                return;
+            }
+
+            int probeId = Interlocked.Increment(ref _dropStorageProbeId);
+            _completedDropStorageProbeId = 0;
+            _dropStorageProbeInFlight = true;
+            _completedDropStorageFilePaths = null;
+            var deferral = e.GetDeferral();
+            try
+            {
+                var items = await e.DataView.GetStorageItemsAsync();
+                if (probeId != Volatile.Read(ref _dropStorageProbeId))
+                    return;
+                _completedDropStorageFilePaths = items?
+                    .OfType<Windows.Storage.StorageFile>()
+                    .Select(f => f.Path)
+                    .ToList() ?? new List<string>();
+                _dropStorageProbeInFlight = false;
+                _completedDropStorageProbeId = probeId;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[EditorPage_DragEnter] Storage probe failed: {ex.Message}");
+                // A malformed/unreadable payload is treated as "unknown" —
+                // Drop re-enumerates under its own deferral and applies the
+                // same filters before mutating either target.
+                if (probeId == Volatile.Read(ref _dropStorageProbeId))
+                {
+                    _dropStorageProbeInFlight = false;
+                    _completedDropStorageProbeId = 0;
+                    _completedDropStorageFilePaths = null;
+                }
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        }
+
+        private void EditorPage_DragLeave(object sender, DragEventArgs e)
+        {
+            // DragLeave bubbles: moving across a child inside the editor can
+            // reach this root handler while the drag is still a valid editor
+            // drop. Retire the probe only once the position really leaves
+            // the root bounds; the generation check also makes a stale probe
+            // harmless if a leave position is unavailable.
+            var position = e.GetPosition(EditorRootGrid);
+            if (position.X < 0 || position.Y < 0
+                || position.X > EditorRootGrid.ActualWidth
+                || position.Y > EditorRootGrid.ActualHeight)
+            {
+                ResetDropStorageProbe();
+            }
+        }
+
+        private bool TryGetCompletedDropStorageFilePaths(out IReadOnlyList<string> filePaths)
+        {
+            if (_completedDropStorageProbeId != 0
+                && _completedDropStorageProbeId == Volatile.Read(ref _dropStorageProbeId)
+                && _completedDropStorageFilePaths != null)
+            {
+                filePaths = _completedDropStorageFilePaths;
+                return true;
+            }
+
+            filePaths = null;
+            return false;
+        }
+
         /// <summary>
-        /// WPF EditorPage_PreviewDragOver — advertise Copy while storage
-        /// items are over the document surface. Extension filtering is async
-        /// in WinRT, so it happens on Drop instead (anything undecodable is
-        /// ignored there).
+        /// WPF EditorPage_PreviewDragOver — keep the historical Copy
+        /// affordance for storage payloads. The extension split is knowable
+        /// only asynchronously in WinRT; Drop owns the exact routing decision
+        /// (and unhandled document payloads still bubble to the window).
         /// </summary>
         private void EditorPage_DragOver(object sender, DragEventArgs e)
         {
@@ -4381,19 +4852,45 @@ namespace Caelum.Pages
         /// </summary>
         private async void EditorPage_Drop(object sender, DragEventArgs e)
         {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+                return;
+
+            // Routed drag events finish bubbling during the synchronous
+            // dispatch. When the DragEnter probe has already proved that no
+            // PDF/Word payload needs the window fallback, the editor must
+            // claim the drop before the first await — the old post-await
+            // assignment was dead code. Mixed image+document payloads stay
+            // unhandled on purpose: the editor consumes the image files below
+            // while the window still imports the document files. The two
+            // extension sets are disjoint, so that split is not a double
+            // mutation; claiming a mixed drop here would swallow the PDF.
+            if (TryGetCompletedDropStorageFilePaths(out var completedFilePaths))
+            {
+                int probedImageCount = completedFilePaths.Count(path =>
+                    !string.IsNullOrEmpty(path) && IsSupportedImageFile(path));
+                bool needsWindowDocumentImport = completedFilePaths.Any(path =>
+                    !string.IsNullOrEmpty(path)
+                    && !IsSupportedImageFile(path)
+                    && WordDocumentImport.IsImportablePath(path));
+                if (probedImageCount > 0 && !needsWindowDocumentImport)
+                    e.Handled = true;
+            }
+
             var deferral = e.GetDeferral();
             try
             {
-                if (!e.DataView.Contains(StandardDataFormats.StorageItems))
-                    return;
+                // The probe paths above only make the synchronous routing
+                // decision. Re-enumerate under THIS drop's deferral so the
+                // StorageFile objects used for byte reads are owned by the
+                // live drop operation rather than by the completed DragEnter
+                // probe.
                 var items = await e.DataView.GetStorageItemsAsync();
                 var imageFiles = items?
                     .OfType<Windows.Storage.StorageFile>()
                     .Where(f => !string.IsNullOrEmpty(f.Path) && IsSupportedImageFile(f.Path))
-                    .ToList();
-                if (imageFiles == null || imageFiles.Count == 0)
+                    .ToList() ?? new List<Windows.Storage.StorageFile>();
+                if (imageFiles.Count == 0)
                     return;
-                e.Handled = true;
 
                 // Resolve the page under the cursor (PagesContainer
                 // coordinates — same translate trick as WPF).
@@ -4467,6 +4964,7 @@ namespace Caelum.Pages
             }
             finally
             {
+                ResetDropStorageProbe();
                 deferral.Complete();
             }
         }
@@ -4906,7 +5404,7 @@ namespace Caelum.Pages
             // transparent; shown only while the box is selected).
             var chrome = new Border
             {
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusControl", 8),
                 BorderThickness = new Thickness(select ? 1.5 : 0),
                 BorderBrush = select
                     ? ResolveThemeBrush("ThemeFocusBrush", Color.FromArgb(0xFF, 0x25, 0x63, 0xEB))
@@ -6074,7 +6572,7 @@ namespace Caelum.Pages
                 Translation = new System.Numerics.Vector3(0, 0, 32),
                 Shadow = new ThemeShadow(),
                 Child = panel,
-                Background = ResolveThemeBrush("ThemeSurfaceBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF)),
+                Background = ResolveThemeBrush("ThemeOverlayTranslucentBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF)),
                 BorderBrush = ResolveThemeBrush("ThemeBorderBrush", Color.FromArgb(0xFF, 0xC9, 0xCE, 0xD6)),
                 Visibility = Visibility.Collapsed,
             };
@@ -6149,7 +6647,7 @@ namespace Caelum.Pages
                 // gaps — without them the pill buttons sat flush, so group
                 // leaders get the main toolbar's 6-DIP gap instead.
                 Margin = new Thickness(6, 0, 0, 0),
-                CornerRadius = new CornerRadius(10),
+                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusCard", 12),
                 Padding = new Thickness(2, 0, 2, 0),
                 Background = ResolveThemeBrush("ThemeSurfaceAltBrush", Color.FromArgb(0xFF, 0xF2, 0xF5, 0xF7)),
                 Child = new StackPanel
@@ -6678,7 +7176,22 @@ namespace Caelum.Pages
             double containerLeft = Canvas.GetLeft(container);
             double containerTop = Canvas.GetTop(container);
 
-            double toolbarLeft = containerLeft;
+            // V7 review: the vertical edge was already clamped but the
+            // horizontal edge was not — the toolbar lives inside the page's
+            // TextOverlay canvas, which PageCardClip clips to the paper
+            // bounds, so a text box hugging the right edge pushed the
+            // toolbar's buttons off-page and the clip cut them off
+            // entirely (no overflow, no scroll — the controls were simply
+            // unreachable). Pin the strip inside the overlay width; when
+            // the strip is wider than the page there is no winning slot,
+            // so it pins to the left edge instead.
+            double toolbarWidth = _inlineTextBoxToolbar.DesiredSize.Width;
+            double overlayWidth = canvas.ActualWidth > 0
+                ? canvas.ActualWidth
+                : _toolbarHostPage.Width;
+            double toolbarLeft = Math.Max(0.0, containerLeft);
+            if (toolbarWidth > 0 && overlayWidth > toolbarWidth)
+                toolbarLeft = Math.Min(toolbarLeft, overlayWidth - toolbarWidth);
             double toolbarHeight = _inlineTextBoxToolbar.DesiredSize.Height > 0
                 ? _inlineTextBoxToolbar.DesiredSize.Height
                 : 42;
@@ -6810,7 +7323,7 @@ namespace Caelum.Pages
             {
                 MinWidth = 76,
                 MinHeight = 34,
-                Foreground = ResolveThemeBrush("ThemeDangerBrush", Color.FromArgb(0xFF, 0xC4, 0x2B, 0x1C)),
+                Foreground = ResolveThemeBrush("ThemeDangerBrush", Color.FromArgb(0xFF, 0xB4, 0x23, 0x18)),
             };
             _stickyNoteDeleteButton = deleteButton;
             ApplyStickyNoteButtonMetadata(deleteButton, LocalizationService.Get("Editor.DeleteTooltip"), "Sticky.Delete");
@@ -6875,12 +7388,12 @@ namespace Caelum.Pages
                 // editor bubble carries the same Fluent card chrome as the
                 // flyouts/search panel (Popup replaces the WPF placement
                 // popup, which had DropShadowEffect).
-                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusCard", 10),
+                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusCard", 12),
                 Translation = new System.Numerics.Vector3(0, 0, 32),
                 Shadow = new ThemeShadow(),
                 Padding = new Thickness(2),
                 Child = panel,
-                Background = ResolveThemeBrush("ThemeSurfaceBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF)),
+                Background = ResolveThemeBrush("ThemeOverlayTranslucentBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF)),
                 BorderBrush = ResolveThemeBrush("ThemeBorderBrush", Color.FromArgb(0xFF, 0xC9, 0xCE, 0xD6)),
             };
             AutomationProperties.SetAutomationId(border, $"Sticky.Editor.{note.Id}");
@@ -6940,7 +7453,7 @@ namespace Caelum.Pages
         {
             if (_stickyNotePopup?.Child is Border border)
             {
-                border.Background = ResolveThemeBrush("ThemeSurfaceBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
+                border.Background = ResolveThemeBrush("ThemeOverlayTranslucentBrush", Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
                 border.BorderBrush = ResolveThemeBrush("ThemeBorderBrush", Color.FromArgb(0xFF, 0xC9, 0xCE, 0xD6));
             }
             if (_stickyNoteEditor != null)
@@ -6952,7 +7465,7 @@ namespace Caelum.Pages
             if (_stickyNoteTitleTextBlock != null)
                 _stickyNoteTitleTextBlock.Foreground = ResolveThemeBrush("ThemeForegroundBrush", Color.FromArgb(0xFF, 0x1F, 0x24, 0x2B));
             if (_stickyNoteDeleteButton != null)
-                _stickyNoteDeleteButton.Foreground = ResolveThemeBrush("ThemeDangerBrush", Color.FromArgb(0xFF, 0xC4, 0x2B, 0x1C));
+                _stickyNoteDeleteButton.Foreground = ResolveThemeBrush("ThemeDangerBrush", Color.FromArgb(0xFF, 0xB4, 0x23, 0x18));
             if (_stickyNoteDragHandle?.Child is StackPanel header
                 && header.Children.Count > 0
                 && header.Children[0] is LucideIcon grip)
@@ -7594,8 +8107,8 @@ namespace Caelum.Pages
                 SaveSetting(s => RecordRecentColor(s.RecentHighlighterColors, color));
             }
 
-            var palette = BuildColorPalette(
-                _highlighterColor, ApplyPickedColor, recentRow, out markPalette);
+            var palette = BuildToolColorPalette(
+                _highlighterColor, ApplyPickedColor, recentRow, out markPalette, colorRow: 2);
             panel.Children.Add(palette);
             RefreshRecentColorsRow(
                 recentSection,
@@ -7615,7 +8128,7 @@ namespace Caelum.Pages
             var previewBorder = new Border
             {
                 Height = 60,
-                CornerRadius = new CornerRadius(8),
+                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusControl", 8),
                 Background = ResolveThemeBrush(
                     "ThemeSurfaceAltBrush", Color.FromArgb(0xFF, 0xF1, 0xF3, 0xF5)),
             };
@@ -7705,7 +8218,7 @@ namespace Caelum.Pages
                 SaveSetting(s => RecordRecentColor(s.RecentPenColors, color));
             }
 
-            var palette = BuildColorPalette(
+            var palette = BuildToolColorPalette(
                 _penColor, ApplyPickedPenColor, recentRow, out markPalette);
             panel.Children.Add(palette);
             RefreshRecentColorsRow(
@@ -7722,8 +8235,8 @@ namespace Caelum.Pages
                 LocalizationService.Get("Editor.PopupPreview"), topMargin: 12));
             var previewBorder = new Border
             {
-                Height = 60,
-                CornerRadius = new CornerRadius(8),
+                Height = 42,
+                CornerRadius = ResolveThemeCornerRadius("ThemeRadiusControl", 8),
                 Background = ResolveThemeBrush(
                     "ThemeSurfaceAltBrush", Color.FromArgb(0xFF, 0xF1, 0xF3, 0xF5)),
             };
@@ -7737,9 +8250,9 @@ namespace Caelum.Pages
             _penFlyoutSizePreview = new Microsoft.UI.Xaml.Shapes.Line
             {
                 X1 = 8,
-                Y1 = 48,
+                Y1 = 32,
                 X2 = 212,
-                Y2 = 12,
+                Y2 = 10,
                 Stroke = new SolidColorBrush(_penColor),
                 StrokeThickness = _penSize,
                 StrokeStartLineCap = PenLineCap.Round,
@@ -7780,7 +8293,7 @@ namespace Caelum.Pages
             {
                 // WPF cell adjustments: taller vertical tile, centred
                 // indicator over a wrapped caption.
-                toggle.Height = 58;
+                toggle.Height = 46;
                 toggle.MinWidth = 0;
                 toggle.Margin = new Thickness(3);
                 toggle.Padding = new Thickness(4);
@@ -8116,7 +8629,7 @@ namespace Caelum.Pages
         /// (indicator box + label) for boolean settings inside tool flyouts
         /// — checked state paints the accent indicator + tinted surface.
         /// </summary>
-        private static ToggleButton BuildSettingToggleButton(
+        private ToggleButton BuildSettingToggleButton(
             string label, bool initialState, Action<bool> toggled, string automationId = null)
         {
             var indicator = new Border
@@ -8147,6 +8660,7 @@ namespace Caelum.Pages
                     Children = { indicator, text },
                 },
                 Tag = indicator,
+                Style = (Style)Resources["ToolbarToggleButtonStyle"],
             };
             ToolTipService.SetToolTip(row, label);
             AutomationProperties.SetAutomationId(row, automationId ?? "Editor.Popup.Setting");
@@ -8171,7 +8685,7 @@ namespace Caelum.Pages
                     ? ResolveThemeBrush("ThemeAccentBrush", Color.FromArgb(0xFF, 0x25, 0x63, 0xEB))
                     : new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
                 text.Foreground = ResolveThemeBrush(
-                    state ? "ThemeAccentBrush" : "ThemeForegroundBrush",
+                    state ? "ThemeSelectionForegroundBrush" : "ThemeForegroundBrush",
                     state ? Color.FromArgb(0xFF, 0x25, 0x63, 0xEB)
                           : Color.FromArgb(0xFF, 0x1F, 0x24, 0x2B));
             }
@@ -8664,6 +9178,41 @@ namespace Caelum.Pages
             Windows.UI.Color initialColor, Action<Windows.UI.Color> colorChanged)
             => BuildColorPalette(initialColor, colorChanged, null, out _);
 
+        private static StackPanel BuildToolColorPalette(
+            Windows.UI.Color initialColor, Action<Windows.UI.Color> colorChanged,
+            StackPanel recentRow, out Action<Windows.UI.Color> markSelected, int colorRow = 5)
+        {
+            var palette = BuildColorPalette(initialColor, colorChanged, recentRow, out var markPalette);
+            var cells = palette.Children.OfType<Button>().Select(cell => (Cell: cell, Position: cell.Margin)).ToArray();
+            var selected = initialColor;
+            markSelected = color =>
+            {
+                selected = color;
+                markPalette(color);
+            };
+            string label = LocalizationService.Get("Editor.FullColorPalette");
+            var expand = new CheckBox { Content = label, Margin = new Thickness(0, 3, 0, 0) };
+            AutomationProperties.SetAutomationId(expand, "Editor.Palette.Expand");
+            void ApplyLayout()
+            {
+                bool showAll = expand.IsChecked == true;
+                double cellSize = cells[0].Cell.Height;
+                palette.Height = showAll ? 8 * cellSize : 2 * cellSize;
+                foreach (var (cell, position) in cells)
+                {
+                    int row = (int)(position.Top / cellSize);
+                    cell.Visibility = showAll || row == 0 || row == colorRow ? Visibility.Visible : Visibility.Collapsed;
+                    cell.Margin = showAll || row == 0 ? position : new Thickness(position.Left, cellSize, 0, 0);
+                }
+                markPalette(selected);
+            }
+
+            expand.Checked += (_, _) => ApplyLayout();
+            expand.Unchecked += (_, _) => ApplyLayout();
+            ApplyLayout();
+            return new StackPanel { Children = { palette, expand } };
+        }
+
         /// <summary>
         /// Palette overload carrying the WPF shared UpdateColorMarkers
         /// surface: when <paramref name="recentRow"/> is supplied the recent
@@ -8711,7 +9260,7 @@ namespace Caelum.Pages
                 selectionIndicator.Visibility = Visibility.Collapsed;
                 foreach (var element in paletteGrid.Children)
                 {
-                    if (element is Button cell && cell.Tag is Windows.UI.Color cellColor
+                    if (element is Button { Visibility: Visibility.Visible } cell && cell.Tag is Windows.UI.Color cellColor
                         && cellColor.R == selected.R && cellColor.G == selected.G && cellColor.B == selected.B)
                     {
                         selectionIndicator.Margin = cell.Margin;
@@ -8887,11 +9436,10 @@ namespace Caelum.Pages
         /// gets a compensating <see cref="PagesShiftTransform"/> X offset that
         /// eases back to zero over the same duration (a RenderTransform never
         /// changes the layout margin). Gated on
-        /// <see cref="WinUiThemeService.ShouldAnimate"/> /
-        /// <see cref="WinUiThemeService.GetAnimationDuration"/> — the
-        /// requested value below is a hint: the service returns the app-wide
-        /// <c>ThemeAnimationDuration</c> token (~160 ms currently) whenever
-        /// it is nonzero, so the effective duration is the shared token.
+        /// <see cref="WinUiThemeService.ShouldAnimate"/> and uses the V7
+        /// <see cref="WinUiThemeService.MotionSpeed.Base"/> motion class —
+        /// the service resolves the matching <c>MotionDurationBase</c>
+        /// token and collapses it to zero under reduced motion.
         /// Reduced motion, an unloaded page and released resources take the
         /// instant path; <paramref name="animateTransition"/> lets
         /// layout-driven collapses (the ≤375 DIP narrow auto-collapse)
@@ -8903,9 +9451,9 @@ namespace Caelum.Pages
         private void UpdateSidebarChromeGeometry(bool animateTransition = true)
         {
             double targetWidth = _sidebarCollapsed ? SidebarCollapsedWidth : SidebarExpandedWidth;
-            // The 200 ms request resolves through GetAnimationDuration, which
-            // returns the ThemeAnimationDuration token (~160 ms) while set.
-            var duration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(200));
+            // Sidebar width/offset motion is a standard panel reveal: the
+            // Base motion class owns the exact duration token.
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Base);
             bool animate = animateTransition
                 && WinUiThemeService.ShouldAnimate
                 && duration > TimeSpan.Zero
@@ -9051,10 +9599,9 @@ namespace Caelum.Pages
         /// the floating pill lands instead of popping. Runs once per page
         /// instance (<see cref="_toolbarEntrancePlayed"/>); reduced motion and
         /// released resources keep the XAML default end-state (no offset,
-        /// Opacity 1). The 220 ms request resolves through
-        /// <see cref="WinUiThemeService.GetAnimationDuration"/>, which returns
-        /// the app-wide <c>ThemeAnimationDuration</c> token (~160 ms
-        /// currently) whenever it is nonzero.
+        /// Opacity 1). The entrance is a standard chrome reveal, so its exact
+        /// duration comes from the V7
+        /// <see cref="WinUiThemeService.MotionSpeed.Base"/> motion class.
         /// </summary>
         private void PlayToolbarEntrance()
         {
@@ -9062,9 +9609,9 @@ namespace Caelum.Pages
             if (ToolbarBorder == null)
                 return;
 
-            // Same resolution note as UpdateSidebarChromeGeometry: effective
-            // duration is the shared token, not the requested 220 ms.
-            var duration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(220));
+            // Same motion class as the sidebar panel reveal: standard chrome
+            // entrance rather than hover/press feedback or spatial movement.
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Base);
             if (!WinUiThemeService.ShouldAnimate || duration == TimeSpan.Zero || _resourcesReleased)
                 return;
 
@@ -9145,14 +9692,21 @@ namespace Caelum.Pages
         /// <summary>
         /// WPF <c>ToggleImmersiveMode</c> parity (Task 16): F11 toggles,
         /// Escape always leaves first. Entering sweeps the tool flyouts and
-        /// visually hides the floating toolbar + document sidebar + search
-        /// panel via Opacity=0 + IsHitTestVisible=false — overlay chrome, so
-        /// nothing reflows (writing, scrolling, page jumps and Ctrl+Z keep
-        /// working). The window side is the piece WPF got free from its
-        /// borderless window: <see cref="MainWindow.SetImmersiveFullscreen"/>
-        /// swaps the AppWindow to the FullScreen presenter (covers the
-        /// taskbar) and back to Default on exit. Leaving restores the
-        /// recorded chrome state; repeated toggles leave no residue.
+        /// hides the floating toolbar + document sidebar + search panel —
+        /// overlay chrome, so nothing reflows (writing, scrolling, page
+        /// jumps and Ctrl+Z keep working). V7 review: the hide is no longer
+        /// opacity-only — opacity-hidden chrome stayed keyboard-focusable
+        /// and invokable, so the toolbar now also collapses and the
+        /// rail/search panels disable (the enabled-state snapshot pair
+        /// restores exactly on exit), and focus parked in the shell is
+        /// re-parked on the document surface first. Ctrl+Z/Y/Shift+Z keep
+        /// working through the centralized PreviewKeyDown chords even while
+        /// the toolbar is collapsed. The window
+        /// side is the piece WPF got free from its borderless window:
+        /// <see cref="MainWindow.SetImmersiveFullscreen"/> swaps the
+        /// AppWindow to the FullScreen presenter (covers the taskbar) and
+        /// back to Default on exit. Leaving restores the recorded chrome
+        /// state; repeated toggles leave no residue.
         /// </summary>
         private void ToggleImmersiveMode()
         {
@@ -9172,12 +9726,27 @@ namespace Caelum.Pages
                 _preImmersiveSidebarHitTestVisible = DocumentSidebar.IsHitTestVisible;
                 _preImmersiveSearchOpacity = PdfSearchPanel.Opacity;
                 _preImmersiveSearchHitTestVisible = PdfSearchPanel.IsHitTestVisible;
+                _preImmersiveSidebarIsEnabled = DocumentSidebar.IsEnabled;
+                _preImmersiveSearchIsEnabled = PdfSearchPanel.IsEnabled;
+                // V7 review: an Opacity=0 control is still keyboard-focusable
+                // and its accelerators still invoke, so the invisible chrome
+                // could be tabbed into and even driven blind. Move any focus
+                // parked in the shell onto the document surface FIRST
+                // (before the collapse yanks it somewhere arbitrary), then
+                // take the chrome off the focus/invocation surface entirely:
+                // the toolbar collapses (overlay chrome — zero reflow, same
+                // as the opacity hide) and the rail/search panels disable,
+                // which also kills every accelerator parked inside them.
+                MoveFocusOutOfImmersiveChrome();
                 ToolbarBorder.Opacity = 0;
                 ToolbarBorder.IsHitTestVisible = false;
+                ToolbarBorder.Visibility = Visibility.Collapsed;
                 DocumentSidebar.Opacity = 0;
                 DocumentSidebar.IsHitTestVisible = false;
+                DocumentSidebar.IsEnabled = false;
                 PdfSearchPanel.Opacity = 0;
                 PdfSearchPanel.IsHitTestVisible = false;
+                PdfSearchPanel.IsEnabled = false;
                 // Route through the helper (not a direct Margin write) so the
                 // DEBUG pages-margin-left HelpText probe refreshes on entry
                 // too — _isImmersiveMode is already true, so the helper
@@ -9188,14 +9757,47 @@ namespace Caelum.Pages
             {
                 ToolbarBorder.Opacity = _preImmersiveToolbarOpacity;
                 ToolbarBorder.IsHitTestVisible = _preImmersiveToolbarHitTestVisible;
+                ToolbarBorder.Visibility = Visibility.Visible;
                 DocumentSidebar.Opacity = _preImmersiveSidebarOpacity;
                 DocumentSidebar.IsHitTestVisible = _preImmersiveSidebarHitTestVisible;
+                DocumentSidebar.IsEnabled = _preImmersiveSidebarIsEnabled;
                 PdfSearchPanel.Opacity = _preImmersiveSearchOpacity;
                 PdfSearchPanel.IsHitTestVisible = _preImmersiveSearchHitTestVisible;
+                PdfSearchPanel.IsEnabled = _preImmersiveSearchIsEnabled;
                 UpdatePagesContainerMarginForSidebar();
             }
 
             GetMainWindow()?.SetImmersiveFullscreen(_isImmersiveMode);
+        }
+
+        /// <summary>
+        /// V7 review: when focus sits inside the chrome immersive mode is
+        /// about to hide, move it onto the document surface first so the
+        /// collapse/disable cannot strand or silently relocate the keyboard
+        /// user. No-op when focus is already inside the document canvas.
+        /// </summary>
+        private void MoveFocusOutOfImmersiveChrome()
+        {
+            if (XamlRoot == null
+                || FocusManager.GetFocusedElement(XamlRoot) is not DependencyObject focused)
+                return;
+            if (!IsWithinVisualTree(focused, ToolbarBorder)
+                && !IsWithinVisualTree(focused, DocumentSidebar)
+                && !IsWithinVisualTree(focused, PdfSearchPanel))
+                return;
+            PdfScrollViewer?.Focus(FocusState.Programmatic);
+        }
+
+        private static bool IsWithinVisualTree(DependencyObject element, DependencyObject root)
+        {
+            if (element == null || root == null)
+                return false;
+            for (var current = element; current != null; current = VisualTreeHelper.GetParent(current))
+            {
+                if (ReferenceEquals(current, root))
+                    return true;
+            }
+            return false;
         }
 
         private void EditorPage_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -9418,7 +10020,8 @@ namespace Caelum.Pages
 
             double targetY = lifted ? -1.0 : 0.0;
             var targetTranslation = new System.Numerics.Vector3(0, 0, lifted ? 16f : 4f);
-            var duration = WinUiThemeService.GetAnimationDuration(TimeSpan.FromMilliseconds(120));
+            // Hover lift is pointer feedback, so it uses the Fast motion class.
+            var duration = WinUiThemeService.GetAnimationDuration(WinUiThemeService.MotionSpeed.Fast);
             bool shouldAnimate = animate
                 && WinUiThemeService.ShouldAnimate
                 && duration > TimeSpan.Zero
@@ -9441,6 +10044,14 @@ namespace Caelum.Pages
                 To = targetY,
                 Duration = duration,
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                // V7 review: same dependent-animation contract as the
+                // sidebar geometry legs — rapid enter/exit re-reads lift.Y
+                // for the resume point above, and an independent
+                // (compositor) animation never writes the DP back, so the
+                // "live" capture would read the stale base value and the
+                // resumed glide would snap to 0/-1 exactly like the
+                // pre-T12-B sidebar shift did.
+                EnableDependentAnimation = true,
             };
             Storyboard.SetTarget(move, lift);
             Storyboard.SetTargetProperty(move, nameof(TranslateTransform.Y));
@@ -10433,6 +11044,23 @@ namespace Caelum.Pages
 
         private void OpenPdfSearch()
         {
+            // V7 review: MainWindow forwards Ctrl+F directly here, bypassing
+            // the editor's PreviewKeyDown loading-overlay gate — searching a
+            // document whose page tree is mid-rebuild has nothing to index.
+            if (IsLoadingOverlayActive)
+                return;
+            if (_isImmersiveMode)
+            {
+                // V7 review: immersive mode disables + opacity-hides the
+                // panel, so focusing the box here would target invisible,
+                // disabled UI. Search is explicitly invoked chrome — surface
+                // it as the immersive exception (the rest of the shell stays
+                // hidden); closing re-hides it while immersive, and the
+                // immersive-exit snapshot restore owns the state afterwards.
+                PdfSearchPanel.Opacity = 1;
+                PdfSearchPanel.IsHitTestVisible = true;
+                PdfSearchPanel.IsEnabled = true;
+            }
             PdfSearchPanel.Visibility = Visibility.Visible;
             UpdatePdfSearchEmptyState();
             PdfSearchTextBox.Focus(FocusState.Programmatic);
@@ -10441,17 +11069,57 @@ namespace Caelum.Pages
 
         private void ClosePdfSearch()
         {
+            // V7 review: capture whether focus lives inside the panel BEFORE
+            // collapsing it — collapsing focused chrome otherwise strands
+            // the keyboard user wherever the framework happens to drop focus.
+            bool focusWasInsidePanel = XamlRoot != null
+                && FocusManager.GetFocusedElement(XamlRoot) is DependencyObject focused
+                && IsWithinVisualTree(focused, PdfSearchPanel);
             _pdfSearchCts?.Cancel();
             // The canceled run's finally keeps the flag (its token is
             // canceled), so the panel owns the reset itself.
             _pdfSearchInFlight = false;
             PdfSearchPanel.Visibility = Visibility.Collapsed;
+            if (_isImmersiveMode)
+            {
+                // Re-hide the immersive exception (see OpenPdfSearch).
+                PdfSearchPanel.Opacity = 0;
+                PdfSearchPanel.IsHitTestVisible = false;
+                PdfSearchPanel.IsEnabled = false;
+            }
             PdfSearchResultsListBox.Items.Clear();
             PdfSearchStatusTextBlock.Text = string.Empty;
             foreach (var page in _pageControls)
                 page.ClearPdfTextSelection();
             _pdfSearchResults.Clear();
             UpdatePdfSearchEmptyState();
+            if (focusWasInsidePanel)
+            {
+                // V7 ultra-audit: Focus() can refuse (returns false) when
+                // the scroll surface is disabled/blocked — e.g. the panel
+                // is closing because the T9 interaction block or a release
+                // is tearing the editor down. A false return silently
+                // strands the keyboard user on whatever the framework
+                // dropped focus onto, so cascade to the next document
+                // surface (the current page control) and finally the root
+                // grid; each accepting target is strictly better than
+                // dropping focus to nothing. A missing scroll viewer skips
+                // the page-control cascade outright: resolving the current
+                // page can dereference that same viewer, so the root grid
+                // is the only safe fallback.
+                if (PdfScrollViewer == null)
+                {
+                    EditorRootGrid?.Focus(FocusState.Programmatic);
+                }
+                else if (!PdfScrollViewer.Focus(FocusState.Programmatic))
+                {
+                    PdfPageControl focusFallbackPage = _pageControls.Count > 0
+                        ? _pageControls[Math.Min(GetCurrentPageIndex(), _pageControls.Count - 1)]
+                        : null;
+                    if (focusFallbackPage == null || !focusFallbackPage.Focus(FocusState.Programmatic))
+                        EditorRootGrid?.Focus(FocusState.Programmatic);
+                }
+            }
         }
 
         /// <summary>
@@ -12166,6 +12834,15 @@ namespace Caelum.Pages
 
         // ── Keyboard ────────────────────────────────────────────────────────
 
+        /// <summary>
+        /// V7 review: the loading overlay swallows pointer input but the
+        /// keyboard kept flowing to whichever element held focus, so
+        /// document-level chords could fire against a half-built document
+        /// tree mid-load/reload.
+        /// </summary>
+        private bool IsLoadingOverlayActive =>
+            LoadingOverlay != null && LoadingOverlay.Visibility == Visibility.Visible;
+
         private void EditorPage_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
             // T9: the interaction block swallows every shortcut — the
@@ -12175,6 +12852,90 @@ namespace Caelum.Pages
             {
                 e.Handled = true;
                 return;
+            }
+
+            // V7 review: while the loading overlay is up, gate the
+            // document-level chords — Ctrl+S would persist stale bytes,
+            // Ctrl+P print them, Ctrl+V paste into pages mid-rebuild,
+            // Ctrl+F focus a search panel whose result plumbing is being
+            // torn down, Ctrl+M write a persistent bookmark against the
+            // outgoing page map, Ctrl+A mutate selection on a half-built
+            // tree, and F11 snapshot chrome state against a half-built
+            // shell. Plain typing/scroll keys fall through (they are page
+            // input the load path already serializes), and Escape stays
+            // live so the immersive exit + transient sweep never dead-end.
+            // V7 ultra-audit follow-up: the sibling mutation/navigation
+            // chords were still live — Ctrl+X/C/D cut/copy/duplicate a
+            // selection that can reference detached PdfPageControls,
+            // Delete/Back run the deliberately focus-unguarded selection/
+            // text-box deletion, the zoom chords re-render against a
+            // half-rebuilt tree, and PageUp/PageDown/Home/End navigate a
+            // viewport whose page offsets are mid-rebuild. Those all join
+            // the gate now. Ctrl+V/A are the only members of the first
+            // chord list with a TextBox-native meaning (paste/select-all),
+            // so they join the same ownership exemption: inside a
+            // non-annotation TextBox they belong to that edit session, and
+            // their document branches are already unreachable behind the
+            // downstream text-focus gate. Ctrl+S/P/F/M have no text-input
+            // meaning and stay gated unconditionally. The focused-TextBox
+            // exemption mirrors the IsInteractiveEditorChrome ownership
+            // class below: while a chrome/inline editor other than the
+            // selected annotation box owns focus, the exempt editing and
+            // navigation keys belong to that focus context and are already
+            // inert as document chords downstream — swallowing them there
+            // would only break typing/navigation in e.g. the zoom box
+            // mid-reload. The annotation box itself is NOT exempt: its
+            // unfocused/empty-box Delete/Back is a document mutation, and
+            // its content is being torn down with the outgoing pages either
+            // way. Tab-management chords (Ctrl+T/W/Tab/Shift+T) are
+            // shell-owned, never match this list, and keep flowing.
+            // AltGr follow-up (Lane A shell parity): on layouts where AltGr
+            // IS Ctrl+Alt, AltGr+letter keypresses are TEXT input — the
+            // gate must not eat them mid-load or the zoom/search/inline
+            // boxes lose characters exactly while a reload is in flight.
+            // Alt therefore disqualifies every ctrl chord in the gate:
+            // with Menu down no editor chord can engage downstream either
+            // (every one is !alt-guarded below), so letting the keypress
+            // tunnel on is both safe for the half-built tree and lossless
+            // for text input, and Ctrl+Alt+Tab-class system chords keep
+            // flowing. The non-ctrl keys (Delete/Back/navigation) stay
+            // gated regardless of modifiers — AltGr never produces them as
+            // text, and their downstream branches are modifier-blind
+            // document mutations the gate exists to block.
+            if (IsLoadingOverlayActive)
+            {
+                bool ctrlLoading = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+                    .HasFlag(Microsoft.UI.Input.VirtualKeyStates.Down);
+                bool altLoading = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
+                    .HasFlag(Microsoft.UI.Input.VirtualKeyStates.Down);
+                bool textEditingOwnsKey =
+                    FocusManager.GetFocusedElement(XamlRoot) is TextBox loadingFocusedBox
+                    && !ReferenceEquals(loadingFocusedBox, _selectedTextBox);
+                bool pasteOrSelectAllChord =
+                    e.Key == VirtualKey.V || e.Key == VirtualKey.A;
+                // The first list is the full document-chord set; the
+                // trailing predicate masks exactly Ctrl+V/A when text
+                // editing owns the key. S/P/F/M are not paste/select-all,
+                // so the exemption never applies to them.
+                if (e.Key == VirtualKey.F11
+                    || (ctrlLoading && !altLoading && (e.Key == VirtualKey.S || e.Key == VirtualKey.P
+                        || e.Key == VirtualKey.V || e.Key == VirtualKey.F
+                        || e.Key == VirtualKey.M || e.Key == VirtualKey.A)
+                        && (!textEditingOwnsKey || !pasteOrSelectAllChord))
+                    || (!textEditingOwnsKey && ctrlLoading && !altLoading
+                        && (e.Key == VirtualKey.X || e.Key == VirtualKey.C
+                            || e.Key == VirtualKey.D
+                            || e.Key == VirtualKey.Add || e.Key == VirtualKey.Subtract
+                            || e.Key == (VirtualKey)0xBB || e.Key == (VirtualKey)0xBD
+                            || e.Key == VirtualKey.Number0 || e.Key == VirtualKey.NumberPad0))
+                    || (!textEditingOwnsKey
+                        && (e.Key == VirtualKey.Delete || e.Key == VirtualKey.Back
+                            || e.Key == VirtualKey.PageUp || e.Key == VirtualKey.PageDown
+                            || e.Key == VirtualKey.Home || e.Key == VirtualKey.End)))
+                {
+                    e.Handled = true;
+                    return;
+                }
             }
 
             // WPF guards each branch with !IsEditableTextInputFocused instead
@@ -12209,6 +12970,37 @@ namespace Caelum.Pages
                 return;
             }
 
+            // V7 review: the control-first exception must run as a SIBLING
+            // branch ahead of the generic sweep — the sweep's exact shape
+            // below is ordering-pinned. PreviewKeyDown TUNNELS ahead of the
+            // focused control's bubbling KeyDown, so when the sweep handled
+            // Escape unconditionally the inline editors' own branches never
+            // ran — ZoomTextBox's discard was skipped (the later focus loss
+            // COMMITTED the typed zoom — the exact opposite of the gesture)
+            // and PageNumberTextBox's cancel was skipped (focus loss then
+            // navigated) — while the sweep + tool reset fired as unrelated
+            // side effects. Those editing boxes own their Escape: the
+            // preview steps aside so their bubbling KeyDown handlers
+            // execute, matching WPF's control-first ordering (the same
+            // ownership class the IsInteractiveEditorChrome exemption below
+            // already encodes for the nudge/delete branches). Nothing
+            // downstream processes Escape, so the bare return simply lets
+            // the key bubble; every other focus target still hits the sweep.
+            // V7 ultra-audit: PdfSearchTextBox joins the same ownership
+            // class — without it the sweep consumed Escape ahead of
+            // PdfSearchTextBox_KeyDown (leaving that Escape branch dead)
+            // AND force-reset the active tool, committing a live text-edit
+            // session as a side effect of merely closing the search panel.
+            // The search box's own Escape closes exactly the panel.
+            object escapeFocus = FocusManager.GetFocusedElement(XamlRoot);
+            if (e.Key == VirtualKey.Escape
+                && (ReferenceEquals(escapeFocus, ZoomTextBox)
+                    || ReferenceEquals(escapeFocus, PageNumberTextBox)
+                    || ReferenceEquals(escapeFocus, PdfSearchTextBox)))
+            {
+                return;
+            }
+
             // WPF Escape parity — the routed KeyDown runs regardless of text
             // focus or modifiers: sweep transient UI (covers the search
             // panel) and drop the active tool back to None. ActivateTool
@@ -12229,9 +13021,40 @@ namespace Caelum.Pages
             bool alt = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
                 .HasFlag(Microsoft.UI.Input.VirtualKeyStates.Down);
 
+            // Central document-history chords. This must stay ahead of the
+            // ctrl shortcut switch and outside every visibility-dependent
+            // button accelerator: a focused TextBox keeps its native text
+            // undo/redo, the loading overlay blocks document mutations, and
+            // immersive fullscreen keeps the same chords even though its
+            // toolbar is collapsed. Ctrl+Shift+Z is redo (WPF parity);
+            // Ctrl+Shift+Y and Ctrl+Alt chords are not document history.
+            if (ctrl && !alt && (e.Key == VirtualKey.Z || e.Key == VirtualKey.Y))
+            {
+                if (textInputFocused || (e.Key == VirtualKey.Y && shift))
+                    return;
+                if (IsLoadingOverlayActive)
+                {
+                    e.Handled = true;
+                    return;
+                }
+
+                bool redo = e.Key == VirtualKey.Y ? !shift : shift;
+                if (redo)
+                    _ = PerformRedoAsync();
+                else
+                    _ = PerformUndoAsync();
+                e.Handled = true;
+                return;
+            }
+
             // WPF Ctrl+S runs ahead of the text-focus gate — a save while a
-            // TextBox is focused commits the live edit session first.
-            if (ctrl && e.Key == VirtualKey.S)
+            // TextBox is focused commits the live edit session first. Alt
+            // disqualifies the chord even here (Lane A shell parity): on
+            // AltGr layouts AltGr+S is typed text (ś etc.), and because
+            // PreviewKeyDown TUNNELS ahead of the focused control, engaging
+            // would fire a save AND eat the character — the explicit !alt
+            // is what keeps the ahead-of-focus-gate ordering safe.
+            if (ctrl && !alt && e.Key == VirtualKey.S)
             {
                 e.Handled = true;
                 _ = SaveAnnotationsToPdfAsync();
@@ -12240,8 +13063,10 @@ namespace Caelum.Pages
 
             // WPF Ctrl+P — document print, ahead of the text-focus gate like
             // Ctrl+S (WPF ran it from the same ungated else-if chain; the
-            // context-menu item advertises the same accelerator).
-            if (ctrl && e.Key == VirtualKey.P)
+            // context-menu item advertises the same accelerator). Same AltGr
+            // disqualification as Ctrl+S: AltGr+P is typed text on AltGr
+            // layouts, never a print chord.
+            if (ctrl && !alt && e.Key == VirtualKey.P)
             {
                 e.Handled = true;
                 _ = PrintPdfAsync().ContinueWith(
@@ -12253,7 +13078,16 @@ namespace Caelum.Pages
                 return;
             }
 
-            if (ctrl && !textInputFocused)
+            // Every chord in this switch is Alt-disqualified (Lane A shell
+            // parity): on AltGr layouts AltGr IS Ctrl+Alt, so AltGr+F/M/A/
+            // C/X/V/D and the AltGr digit/symbol keys are typed characters,
+            // not document chords — engaging here would fire the action AND
+            // eat the character ahead of the focused control. The early
+            // ctrl-return below stays alt-agnostic on purpose: it marks
+            // nothing handled (text input still bubbles), and ctrl+alt
+            // keypresses must NOT fall through to the modifier-blind
+            // nudge/delete/navigation branches as if they were plain keys.
+            if (ctrl && !alt && !textInputFocused)
             {
                 switch (e.Key)
                 {
@@ -12321,12 +13155,17 @@ namespace Caelum.Pages
                         }
                         return;
                     case VirtualKey.Add:
-
+                    case (VirtualKey)0xBB:
+                        // V7 review: the main-keyboard =/- keys join the
+                        // numpad Add/Subtract chords (same 0.1 step
+                        // contract). 0xBB/0xBD are VK_OEM_PLUS/VK_OEM_MINUS —
+                        // the curated Windows.System.VirtualKey enum does not
+                        // name them, so the raw key codes carry the chord.
                         AdjustZoom(ZoomStep);
                         e.Handled = true;
                         return;
                     case VirtualKey.Subtract:
-
+                    case (VirtualKey)0xBD:
                         AdjustZoom(-ZoomStep);
                         e.Handled = true;
                         return;
@@ -12542,6 +13381,15 @@ namespace Caelum.Pages
             SetToolbarMetadata(PdfSearchTextBox, "PdfSearchTextBox", LocalizationService.Get("Editor.Searching"));
             SetToolbarMetadata(PdfSearchResultsListBox, "PdfSearchResultsListBox", LocalizationService.Format("Editor.SearchResults", 0));
             SetToolbarMetadata(PdfSearchStatusTextBlock, "PdfSearchStatus", string.Empty);
+            // V7 review: the search close button shipped without any
+            // accessible name (icon-only "✕"); reuse the shared Close key —
+            // no new localization strings in this pass.
+            SetToolbarMetadata(PdfSearchCloseButton, "PdfSearchCloseButton", LocalizationService.Get("Common.Close"));
+            if (ToolbarItemsScrollViewerRight != null)
+            {
+                SetToolbarMetadata(ToolbarItemsScrollViewerRight, "Editor.ToolbarOverflowRight",
+                    LocalizationService.Get("Editor.ToolbarScroll"));
+            }
             // These two controls encode live state; their metadata must be
             // the final writes in every localization refresh.
             ApplyStateAwareSidebarMetadata();
@@ -12844,7 +13692,12 @@ namespace Caelum.Pages
             DocumentOperationLease operationLease)
         {
             if (!ValidateDocumentOperationLease(operationLease))
+            {
+                // The reload contract retires the incoming lease on every
+                // path, including this stale-lease early return.
+                operationLease.Dispose();
                 return null;
+            }
 
             int previousSessionId = _loadSessionId;
             try
@@ -13765,12 +14618,47 @@ namespace Caelum.Pages
             {
                 if (_resourcesReleased)
                     return Task.FromResult(true);
-                if (!_releaseState.CanResumeInteraction
-                    && !_releaseState.IsReleaseInFlight
-                    && !_releaseState.HasFailed)
-                    return Task.FromResult(false);
+                // V7 ultra-audit (pre-existing T9 wedge): a post-cleanup
+                // failure means an earlier release attempt already crossed
+                // the irreversible boundary — which only happens AFTER a
+                // fully successful close preparation — and then faulted.
+                // The final generation is therefore provably persisted,
+                // and the permanent input block + completed close admission
+                // make any later mutation impossible, so the save/prepare
+                // phase is honestly complete. Re-running it can never
+                // succeed: cleanup deliberately cancelled the operation
+                // session, so every fresh lease fails validation and the
+                // tab stayed unclosable forever (wedging window close and
+                // never reaching reopen history). Report the persisted
+                // state so the caller proceeds to the release retry, which
+                // is the only remaining work. This does NOT weaken the
+                // normal protocol: a pre-cleanup failure never sets
+                // HasPostCleanupFailure, so healthy/failed-save editors
+                // still run the full save path below.
+                if (_releaseState.HasPostCleanupFailure)
+                    return Task.FromResult(true);
                 if (_closePreparationInFlight != null)
                     return _closePreparationInFlight;
+                // TryBeginRelease is the state-machine entry point, so
+                // IsReleaseInFlight alone is not proof that the save barrier
+                // has finished: the release core may still be inside the
+                // close-preparation task joined above. Once that task is
+                // absent, IsClosed is the proof that prepare completed —
+                // CompleteClose is reached only after SaveUntilClean has
+                // persisted the final generation, and the closed admission
+                // makes any later mutation impossible. Cleanup can begin only
+                // after that point, so a releasing editor with that proof has
+                // already satisfied prepare's "safe to close" contract. A
+                // fresh prepare would capture a lease against the operation
+                // session that cleanup deliberately cancelled and fail
+                // spuriously. Releasing WITHOUT the proof stays on the false
+                // path below: escalation must never skip a save that is still
+                // in progress or cannot yet be proven complete.
+                if (_releaseState.IsReleaseInFlight && _editAdmission.IsClosed)
+                    return Task.FromResult(true);
+                if (!_releaseState.CanResumeInteraction
+                    && !_releaseState.HasFailed)
+                    return Task.FromResult(false);
                 if (_navigationPreparationInFlight != null)
                     return Task.FromResult(false);
 
@@ -13863,7 +14751,9 @@ namespace Caelum.Pages
         /// PDF document. Returns an already-running release task to
         /// concurrent callers instead of disposing twice (WPF parity).
         /// </summary>
-        public Task<bool> ReleaseResourcesAsync()
+        public Task<bool> ReleaseResourcesAsync() => ReleaseResourcesAsync(attachGeneration: null);
+
+        private Task<bool> ReleaseResourcesAsync(int? attachGeneration)
         {
             lock (_lifecycleGate)
             {
@@ -13874,7 +14764,7 @@ namespace Caelum.Pages
                 if (!_releaseState.TryBeginRelease())
                     return Task.FromResult(false);
 
-                var task = ReleaseResourcesCoreAsync();
+                var task = ReleaseResourcesCoreAsync(attachGeneration);
                 _releaseResourcesInFlight = task;
                 if (task.IsCompleted)
                     _releaseResourcesInFlight = null;
@@ -13882,17 +14772,65 @@ namespace Caelum.Pages
             }
         }
 
-        private async Task<bool> ReleaseResourcesCoreAsync()
+        private bool HasReattachedSince(int? attachGeneration)
+        {
+            return attachGeneration.HasValue
+                && Volatile.Read(ref _attachGeneration) != attachGeneration.Value;
+        }
+
+        private async Task<bool> ReleaseResourcesCoreAsync(int? attachGeneration)
         {
             bool cleanupStarted = false;
             try
             {
                 CloseTransientUi("release");
-                if (!await PrepareForCloseAsync().ConfigureAwait(true))
+                // V7 ultra-audit (pre-existing T9 wedge): a post-cleanup
+                // failure means a previous attempt already ran the save +
+                // quiescence protocol to completion and then faulted
+                // somewhere inside the irreversible cleanup below. The
+                // retry must resume the remaining cleanup, not restart the
+                // protocol:
+                //  - the prepare/save phase is skipped because the final
+                //    generation is already persisted (provable: cleanup
+                //    only starts after a clean close prepare, and the
+                //    permanent input block + completed close admission
+                //    make later mutation impossible). Re-running it would
+                //    capture a lease the deliberately cancelled operation
+                //    session can never validate — the exact wedge that
+                //    left the tab unclosable forever.
+                //  - the reattach guard is skipped because its entire
+                //    purpose is to stop BEFORE the irreversible boundary
+                //    so a revived editor can reopen; that boundary was
+                //    already crossed by the first attempt, the editor can
+                //    never become interactive again either way, and
+                //    finishing the native release is the only correct end
+                //    state.
+                // The normal (non-failed) close protocol below is
+                // unchanged — a pre-cleanup failure never sets
+                // HasPostCleanupFailure, so it still re-runs the full
+                // prepare and keeps the reattach guard.
+                bool resumingPostCleanupFailure = _releaseState.HasPostCleanupFailure;
+                if (!resumingPostCleanupFailure)
                 {
-                    _releaseState.ResetAfterPreReleaseFailure();
-                    CancelClosePreparation();
-                    return false;
+                    if (!await PrepareForCloseAsync().ConfigureAwait(true))
+                    {
+                        _releaseState.ResetAfterPreReleaseFailure();
+                        CancelClosePreparation();
+                        return false;
+                    }
+
+                    // A transient visual-tree unload can re-attach while the
+                    // save/quiescence barrier above is awaited. That re-attach
+                    // supersedes only the DEFERRED unload release (explicit close
+                    // callers pass no generation); stop before cleanup crosses
+                    // the irreversible event/native-owner boundary and reopen
+                    // the close admission exactly like a pre-release failure.
+                    if (HasReattachedSince(attachGeneration))
+                    {
+                        _releaseState.ResetAfterPreReleaseFailure();
+                        CancelClosePreparation();
+                        return false;
+                    }
                 }
 
                 _releaseState.MarkCleanupStarted();
@@ -13915,6 +14853,22 @@ namespace Caelum.Pages
 
                 _zoomRenderDebounceTimer.Stop();
                 _scrollRenderDebounceTimer.Stop();
+                // V7 review polish: match the _autoSaveTimer teardown above —
+                // a stopped timer still roots the page through its Tick
+                // delegate while the dispatcher queue tracks it. The
+                // subscription only ever lives in the constructor, and the
+                // failure paths that could resume the editor all branch
+                // BEFORE cleanup-started (a post-cleanup failure stays
+                // permanently input-blocked), so detaching here can never
+                // strip a live editor's re-render plumbing.
+                _zoomRenderDebounceTimer.Tick -= ZoomRenderDebounceTimer_Tick;
+                _scrollRenderDebounceTimer.Tick -= ScrollRenderDebounceTimer_Tick;
+                // CTS instances are cancelled but deliberately not disposed:
+                // in-flight continuations may still Register on their tokens
+                // downstream of the cancel, and a disposed source turns that
+                // into ObjectDisposedException — the tokens are short-lived
+                // and never materialize a WaitHandle, so there is nothing
+                // meaningful to reclaim.
                 // T12-A: no in-flight chrome motion may outlive the release.
                 StopChromeAnimations();
 
@@ -13987,7 +14941,7 @@ namespace Caelum.Pages
         /// run the protocol teardown — never wipe the annotation collectors
         /// under a pending final save.
         /// </summary>
-        private async Task DeferredTeardownAsync()
+        private async Task DeferredTeardownAsync(int attachGeneration)
         {
             Task pending;
             lock (_lifecycleGate)
@@ -14008,10 +14962,13 @@ namespace Caelum.Pages
                     // still has to run.
                 }
             }
+            if (HasReattachedSince(attachGeneration))
+                return;
+
             bool released;
             try
             {
-                released = await ReleaseResourcesAsync().ConfigureAwait(true);
+                released = await ReleaseResourcesAsync(attachGeneration).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
@@ -14020,6 +14977,15 @@ namespace Caelum.Pages
             }
             if (released)
                 return;
+            if (HasReattachedSince(attachGeneration))
+            {
+                // The release refused at the pre-cleanup reattach guard (or
+                // a pre-cleanup save failure) and CancelClosePreparation has
+                // already reopened interaction for the live page. Treating
+                // that as a detached-page failure would re-block the editor
+                // the user just got back.
+                return;
+            }
             // A refused/failed release on a detached page has no retry
             // path — nobody calls ReleaseResourcesAsync again for this
             // instance. Record the failure so a queued activation can never
@@ -14047,8 +15013,13 @@ namespace Caelum.Pages
             // anything. DeferredTeardownAsync joins any pending protocol
             // task first, then runs the same awaited teardown a managed
             // close uses — including the save barrier a dirty forced-unload
-            // still needs and the awaited PdfService dispose.
-            _ = DeferredTeardownAsync();
+            // still needs and the awaited PdfService dispose. The attach
+            // generation is captured before the handoff: a transient unload
+            // that re-attaches abandons the deferred release before cleanup
+            // rather than disposing the live page (explicit managed closes
+            // call ReleaseResourcesAsync directly and are not cancellable
+            // by that generation).
+            _ = DeferredTeardownAsync(Volatile.Read(ref _attachGeneration));
         }
     }
 

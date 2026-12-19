@@ -227,6 +227,149 @@ public sealed class EditorTextSessionTests
         }
     }
 
+    [Test]
+    public void InactiveEditorCloseReestablishesCloseSessionAndSavesWithoutActivatingHost()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "OpenNotesWave2", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string dataRoot = Path.Combine(root, "data");
+        string pdfPath = Path.Combine(root, "inactive-close-text.pdf");
+        CreateTestPdf(pdfPath);
+
+        string? previousDataRoot = Environment.GetEnvironmentVariable(ProductInfo.DataRootOverrideEnvironmentVariable);
+        string? previousWindir = Environment.GetEnvironmentVariable("WINDIR");
+        Environment.SetEnvironmentVariable(ProductInfo.DataRootOverrideEnvironmentVariable, dataRoot);
+        if (string.IsNullOrWhiteSpace(previousWindir))
+            Environment.SetEnvironmentVariable("WINDIR", Environment.GetEnvironmentVariable("SystemRoot"));
+        try
+        {
+            RunOnSta(async () =>
+            {
+                var app = CreateTestApplication();
+                var editor = CreateEditorWithTextBox(pdfPath, "before-inactive-close", out var textBox);
+
+                editor.SetHostActive(false);
+                textBox.Text = "inactive-close-text";
+                Assert.That(editor.IsDirty, Is.True, "The model mutation must remain dirty while the host is inactive.");
+
+                Task<bool> closePrepare = editor.PrepareForCloseAsync();
+                // A repeated inactive transition must not cancel the close-
+                // scoped save lease while the persistence barrier is in flight.
+                editor.SetHostActive(false);
+                Assert.That(
+                    await closePrepare.WaitAsync(TimeSpan.FromSeconds(10)),
+                    Is.True,
+                    "Close preparation must save an inactive editor instead of rejecting its cancelled inactive session.");
+
+                Assert.That(GetPrivateField<bool>(editor, "_isHostActive"), Is.False,
+                    "Close recovery must not make the hidden editor visually or render active.");
+                Assert.That(editor.IsEnabled, Is.False,
+                    "A successful final close keeps edit admission/input closed for the owning release.");
+
+                await using (var reopened = new PdfService())
+                {
+                    await reopened.LoadPdfAsync(pdfPath);
+                    Assert.That(
+                        reopened.ExtractedAnnotations[0].Texts.Single().Text,
+                        Is.EqualTo("inactive-close-text"));
+                }
+
+                Assert.That(await editor.ReleaseResourcesAsync(), Is.True);
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(
+                ProductInfo.DataRootOverrideEnvironmentVariable,
+                previousDataRoot);
+            Environment.SetEnvironmentVariable("WINDIR", previousWindir);
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
+    [Test]
+    public void JournalRetainedInactiveEditorsCanAllCompleteClosePreparation()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "OpenNotesWave2", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        string dataRoot = Path.Combine(root, "data");
+        string firstPdfPath = Path.Combine(root, "journal-first.pdf");
+        string secondPdfPath = Path.Combine(root, "journal-second.pdf");
+        CreateTestPdf(firstPdfPath);
+        CreateTestPdf(secondPdfPath);
+
+        string? previousDataRoot = Environment.GetEnvironmentVariable(ProductInfo.DataRootOverrideEnvironmentVariable);
+        string? previousWindir = Environment.GetEnvironmentVariable("WINDIR");
+        Environment.SetEnvironmentVariable(ProductInfo.DataRootOverrideEnvironmentVariable, dataRoot);
+        if (string.IsNullOrWhiteSpace(previousWindir))
+            Environment.SetEnvironmentVariable("WINDIR", Environment.GetEnvironmentVariable("SystemRoot"));
+        try
+        {
+            RunOnSta(async () =>
+            {
+                var app = CreateTestApplication();
+                var firstEditor = CreateEditorWithTextBox(firstPdfPath, "first-before", out var firstTextBox);
+                var secondEditor = CreateEditorWithTextBox(secondPdfPath, "second-before", out var secondTextBox);
+
+                var frame = new Frame
+                {
+                    NavigationUIVisibility = System.Windows.Navigation.NavigationUIVisibility.Hidden,
+                    JournalOwnership = System.Windows.Navigation.JournalOwnership.OwnsJournal
+                };
+                frame.Navigate(firstEditor);
+                await WaitForConditionAsync(() => ReferenceEquals(frame.Content, firstEditor));
+                firstEditor.SetHostActive(false);
+                frame.Navigate(secondEditor);
+                await WaitForConditionAsync(() => ReferenceEquals(frame.Content, secondEditor));
+                secondEditor.SetHostActive(false);
+                frame.Navigate(new Page());
+                await WaitForConditionAsync(() => frame.CanGoBack);
+                Assert.That(frame.CanGoBack, Is.True, "The harness must reproduce the Frame journal retention shape.");
+
+                firstTextBox.Text = "first-inactive-close";
+                secondTextBox.Text = "second-inactive-close";
+                var retainedEditors = new[] { firstEditor, secondEditor };
+                foreach (var editor in retainedEditors)
+                {
+                    Assert.That(
+                        await editor.PrepareForCloseAsync().WaitAsync(TimeSpan.FromSeconds(10)),
+                        Is.True,
+                        "Every journal-retained inactive editor must complete its final save barrier.");
+                    Assert.That(GetPrivateField<bool>(editor, "_isHostActive"), Is.False);
+                }
+
+                await using (var firstReopened = new PdfService())
+                {
+                    await firstReopened.LoadPdfAsync(firstPdfPath);
+                    Assert.That(
+                        firstReopened.ExtractedAnnotations[0].Texts.Single().Text,
+                        Is.EqualTo("first-inactive-close"));
+                }
+
+                await using (var secondReopened = new PdfService())
+                {
+                    await secondReopened.LoadPdfAsync(secondPdfPath);
+                    Assert.That(
+                        secondReopened.ExtractedAnnotations[0].Texts.Single().Text,
+                        Is.EqualTo("second-inactive-close"));
+                }
+
+                foreach (var editor in retainedEditors)
+                    Assert.That(await editor.ReleaseResourcesAsync(), Is.True);
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(
+                ProductInfo.DataRootOverrideEnvironmentVariable,
+                previousDataRoot);
+            Environment.SetEnvironmentVariable("WINDIR", previousWindir);
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
+
     private static void CreateTestPdf(string filePath)
     {
         using var document = new PdfDocument();

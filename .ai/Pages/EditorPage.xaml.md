@@ -67,3 +67,5 @@ Toolbar and editor-surface markup for the single OpenNotes PDF editor page.
 | 2026-08-24 | Wave4 review follow-up implementation and deterministic STA/UIA coverage are green; three-page smoke is green, while the foreground/device boundary remains explicitly unclaimed. | Codex |
 | 2026-08-24 | Final P2 follow-up guards the one-based initial PageJump value, reapplies state-aware collapsed/bookmarked metadata last, and adds the localized 32 DIP fallback-outline Invoke affordance beside TreeView SelectionItem semantics. | Codex |
 | 2026-08-24 | Normalized the floating toolbar on the existing Lucide renderer, added localized custom WPF ToolTips, removed the sidebar right-edge/resize rail, and expanded the checkmark-free shape picker to 3×3. | Codex |
+
+- 2026-11-18: Refresh the page rail and toolbar shell, keeping existing input, commands, focus targets and automation IDs.

@@ -1,0 +1,3070 @@
+/* OpenNotes V7 Mica Studio local prototype. All values are static and local. */
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-window: 14px;
+  --radius-tool: 10px;
+  --radius-tab: 10px;
+  --radius-pill: 999px;
+  --radius-paper: 3px;
+  --duration-fast: 100ms;
+  --duration-base: 167ms;
+  --duration-slow: 280ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+  --document-page: #ffffff;
+  --document-text: #292f36;
+  --document-muted: #6f767e;
+  --document-line: #d4d9df;
+  --document-border: #c6cdd5;
+}
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --surface: #ffffff;
+  --surface-alt: #f9f9f9;
+  --card: rgba(255, 255, 255, 0.84);
+  --card-border: rgba(0, 0, 0, 0.09);
+  --border: #e1e1e1;
+  --border-strong: #c8c8c8;
+  --text: #1b1b1b;
+  --subtle-text: #5f5f5f;
+  --control-hover: rgba(0, 0, 0, 0.0373);
+  --control-pressed: rgba(0, 0, 0, 0.0241);
+  --control-strong: rgba(0, 0, 0, 0.0605);
+  --input-fill: #ffffff;
+  --selection: rgba(0, 95, 184, 0.12);
+  --selection-text: #004e8c;
+  --accent: #005fb8;
+  --accent-hover: #0067c0;
+  --accent-pressed: #004e8c;
+  --disabled: #8a8a8a;
+  --focus: #1b1b1b;
+  --workspace: #ffffff;
+  --tab-active: #ffffff;
+  --paper: #ffffff;
+  --paper-alt: #f9f9f9;
+  --ink: #005fb8;
+  --margin-ink: #c42b1c;
+  --mark: #d9a72e;
+  --danger: #c42b1c;
+  --window-outline: #6a6a6a;
+  --chrome: rgba(255, 255, 255, 0.88);
+  --toolbar-translucent: rgba(255, 255, 255, 0.90);
+  --overlay-translucent: rgba(255, 255, 255, 0.94);
+  --paper-border: #d1d1d1;
+  --stage-bg: #e5e7ea;
+  --stage-glow-one: rgba(0, 95, 184, 0.055);
+  --stage-glow-two: rgba(0, 0, 0, 0.035);
+  --shadow-z4: 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-z8: 0 2px 5px rgba(0, 0, 0, 0.07), 0 8px 24px rgba(0, 0, 0, 0.10);
+  --shadow-z16: 0 4px 10px rgba(0, 0, 0, 0.09), 0 16px 40px rgba(0, 0, 0, 0.14);
+  --shadow-flyout: 0 3px 7px rgba(0, 0, 0, 0.07), 0 12px 32px rgba(0, 0, 0, 0.12);
+  --window-shadow: 0 2px 6px rgba(0, 0, 0, 0.10), 0 24px 64px rgba(0, 0, 0, 0.20);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.38);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.52);
+  --scrollbar-track: rgba(0, 0, 0, 0.06);
+  --mica-wash-opacity: 0.52;
+  --mica-wash-light: rgba(255, 255, 255, 0.11);
+  --mica-wash-dark: rgba(0, 0, 0, 0.024);
+  --mica-wash-accent: rgba(0, 95, 184, 0.025);
+  --accent-foreground: #ffffff;
+  --toast-icon: var(--accent);
+  --caption-close: #c42b1c;
+  --caption-close-pressed: #a52713;
+  --caption-close-foreground: #ffffff;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #2d2d2d;
+  --surface-alt: #323232;
+  --card: rgba(255, 255, 255, 0.045);
+  --card-border: rgba(255, 255, 255, 0.085);
+  --border: #494949;
+  --border-strong: #666666;
+  --text: #ffffff;
+  --subtle-text: #c9c9c9;
+  --control-hover: rgba(255, 255, 255, 0.0605);
+  --control-pressed: rgba(255, 255, 255, 0.0419);
+  --control-strong: rgba(255, 255, 255, 0.093);
+  --input-fill: #323232;
+  --selection: rgba(76, 194, 255, 0.20);
+  --selection-text: #d7f2ff;
+  --accent: #4cc2ff;
+  --accent-hover: #76d1ff;
+  --accent-pressed: #26a8e0;
+  --disabled: #777777;
+  --focus: #ffffff;
+  --workspace: #202020;
+  --tab-active: #323232;
+  --paper: #2d2d2d;
+  --paper-alt: #323232;
+  --ink: #4cc2ff;
+  --margin-ink: #ff99a4;
+  --mark: #f2c75c;
+  --danger: #ff99a4;
+  --window-outline: #9a9a9a;
+  --chrome: rgba(32, 32, 32, 0.86);
+  --toolbar-translucent: rgba(45, 45, 45, 0.92);
+  --overlay-translucent: rgba(45, 45, 45, 0.95);
+  --paper-border: #555555;
+  --stage-bg: #171717;
+  --stage-glow-one: rgba(76, 194, 255, 0.07);
+  --stage-glow-two: rgba(255, 255, 255, 0.025);
+  --shadow-z4: 0 1px 2px rgba(0, 0, 0, 0.24), 0 3px 10px rgba(0, 0, 0, 0.24);
+  --shadow-z8: 0 2px 6px rgba(0, 0, 0, 0.30), 0 9px 26px rgba(0, 0, 0, 0.32);
+  --shadow-z16: 0 4px 12px rgba(0, 0, 0, 0.34), 0 18px 44px rgba(0, 0, 0, 0.40);
+  --shadow-flyout: 0 3px 8px rgba(0, 0, 0, 0.32), 0 14px 38px rgba(0, 0, 0, 0.36);
+  --window-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), 0 24px 68px rgba(0, 0, 0, 0.50);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.44);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.62);
+  --scrollbar-track: rgba(255, 255, 255, 0.08);
+  --mica-wash-opacity: 0.48;
+  --mica-wash-light: rgba(255, 255, 255, 0.055);
+  --mica-wash-dark: rgba(0, 0, 0, 0.085);
+  --mica-wash-accent: rgba(76, 194, 255, 0.032);
+  --accent-foreground: #000000;
+  --toast-icon: var(--accent);
+  --caption-close: #e81123;
+  --caption-close-pressed: #c50f1f;
+  --caption-close-foreground: #ffffff;
+}
+
+[data-theme="high-contrast"] {
+  color-scheme: dark;
+  --surface: #000000;
+  --surface-alt: #111111;
+  --card: #000000;
+  --card-border: #ffffff;
+  --border: #ffffff;
+  --border-strong: #ffffff;
+  --text: #ffffff;
+  --subtle-text: #ffffff;
+  --control-hover: #242424;
+  --control-pressed: #3a3a3a;
+  --control-strong: #4d4d4d;
+  --input-fill: #000000;
+  --selection: #ffff00;
+  --selection-text: #000000;
+  --accent: #00ffff;
+  --accent-hover: #ffffff;
+  --accent-pressed: #00cccc;
+  --disabled: #808080;
+  --focus: #ffffff;
+  --workspace: #000000;
+  --tab-active: #000000;
+  --paper: #000000;
+  --paper-alt: #111111;
+  --ink: #00ffff;
+  --margin-ink: #ff8080;
+  --mark: #ffff00;
+  --danger: #ff8080;
+  --window-outline: #ffffff;
+  --chrome: #000000;
+  --toolbar-translucent: #000000;
+  --overlay-translucent: #000000;
+  --paper-border: #ffffff;
+  --stage-bg: #000000;
+  --stage-glow-one: transparent;
+  --stage-glow-two: transparent;
+  --shadow-z4: none;
+  --shadow-z8: none;
+  --shadow-z16: none;
+  --shadow-flyout: none;
+  --window-shadow: none;
+  --scrollbar-thumb: #ffffff;
+  --scrollbar-thumb-hover: #ffff00;
+  --scrollbar-track: #000000;
+  --mica-wash-opacity: 0;
+  --mica-wash-light: transparent;
+  --mica-wash-dark: transparent;
+  --mica-wash-accent: transparent;
+  --accent-foreground: #000000;
+  --toast-icon: var(--accent);
+  --caption-close: #ff8080;
+  --caption-close-pressed: #ffb3b3;
+  --caption-close-foreground: #000000;
+}
+
+html {
+  min-height: 100%;
+  overflow-x: hidden;
+  background: var(--stage-bg);
+  scroll-behavior: smooth;
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  overflow-x: hidden;
+  color: var(--text);
+  background:
+    radial-gradient(circle at 16% -10%, var(--stage-glow-one), transparent 36rem),
+    radial-gradient(circle at 92% 8%, var(--stage-glow-two), transparent 34rem),
+    linear-gradient(180deg, var(--stage-bg), var(--stage-bg));
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+  line-height: 1.42;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled {
+  cursor: default;
+}
+
+button:focus:not(:focus-visible),
+input:focus:not(:focus-visible) {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+[data-theme="high-contrast"] :focus-visible {
+  outline-width: 3px;
+  outline-offset: 2px;
+}
+
+.icon-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.prototype-stage {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 12px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.qa-bar {
+  width: min(1440px, 100%);
+  min-height: 40px;
+  padding: 5px 7px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--overlay-translucent);
+  box-shadow: var(--shadow-z4);
+}
+
+.qa-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-right: 4px;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
+
+.qa-identity strong {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.qa-identity span {
+  color: var(--subtle-text);
+  font-size: 11px;
+}
+
+.qa-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+}
+
+.qa-button {
+  min-height: 28px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--subtle-text);
+  font-size: 12px;
+  transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+
+.qa-button:hover {
+  background: var(--control-hover);
+  color: var(--text);
+}
+
+.qa-button:active {
+  background: var(--control-pressed);
+  transform: scale(0.97);
+}
+
+.qa-button.is-active {
+  border-color: var(--accent);
+  background: var(--selection);
+  color: var(--selection-text);
+  font-weight: 600;
+}
+
+.shortcut {
+  color: inherit;
+  font-size: 10px;
+  opacity: 0.68;
+}
+
+.window-frame {
+  width: min(1440px, 100%);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.app-window {
+  width: 100%;
+  height: clamp(560px, calc(100vh - 124px), 860px);
+  height: clamp(560px, calc(100dvh - 124px), 860px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--window-outline) 22%, transparent);
+  border-radius: var(--radius-window);
+  background: transparent;
+  box-shadow: var(--window-shadow);
+}
+
+[data-theme="high-contrast"] .app-window {
+  border: 2px solid var(--window-outline);
+}
+
+.chrome-band {
+  position: relative;
+  z-index: 40;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: var(--chrome);
+  backdrop-filter: blur(22px) saturate(1.12);
+  -webkit-backdrop-filter: blur(22px) saturate(1.12);
+}
+
+.chrome-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--mica-wash-opacity);
+  background-image:
+    radial-gradient(ellipse at 18% -20%, var(--mica-wash-light), transparent 58%),
+    radial-gradient(ellipse at 88% 130%, var(--mica-wash-dark), transparent 62%),
+    linear-gradient(105deg, transparent 0%, var(--mica-wash-accent) 42%, transparent 72%);
+}
+
+[data-theme="high-contrast"] .chrome-band {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.chrome-row,
+.home-toolbar {
+  position: relative;
+  z-index: 1;
+}
+
+.chrome-row {
+  height: 44px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
+.brand-cluster {
+  min-width: 0;
+  height: 44px;
+  padding-left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.brand-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+  margin-right: 7px;
+}
+
+.brand-name {
+  margin-right: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+}
+
+.nav-cluster {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chrome-button,
+.tool-button,
+.caption-button,
+.tab-close,
+.zoom-label,
+.sidebar-nav-button,
+.thumbnail-card,
+.outline-row,
+.bookmark-toggle,
+.search-result,
+.secondary-button,
+.danger-button,
+.accent-button {
+  position: relative;
+  isolation: isolate;
+}
+
+.chrome-button::before,
+.tool-button::before,
+.caption-button::before,
+.tab-close::before,
+.zoom-label::before,
+.sidebar-nav-button::before,
+.thumbnail-card::before,
+.outline-row::before,
+.bookmark-toggle::before,
+.search-result::before,
+.secondary-button::before,
+.danger-button::before,
+.accent-button::before {
+  content: "";
+  position: absolute;
+  inset: var(--state-layer-inset, 0);
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--control-hover);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+
+.chrome-button:hover::before,
+.tool-button:hover::before,
+.caption-button:hover::before,
+.tab-close:hover::before,
+.zoom-label:hover::before,
+.sidebar-nav-button:hover::before,
+.thumbnail-card:hover::before,
+.outline-row:hover::before,
+.bookmark-toggle:hover::before,
+.search-result:hover::before,
+.secondary-button:hover::before,
+.danger-button:hover::before,
+.accent-button:hover::before {
+  opacity: 1;
+}
+
+.chrome-button:active::before,
+.tool-button:active::before,
+.caption-button:active::before,
+.tab-close:active::before,
+.zoom-label:active::before,
+.sidebar-nav-button:active::before,
+.thumbnail-card:active::before,
+.outline-row:active::before,
+.bookmark-toggle:active::before,
+.search-result:active::before,
+.secondary-button:active::before,
+.danger-button:active::before,
+.accent-button:active::before {
+  background: var(--control-pressed);
+  opacity: 1;
+}
+
+.chrome-button:active,
+.tool-button:active,
+.zoom-label:active,
+.secondary-button:active,
+.danger-button:active,
+.accent-button:active {
+  transform: scale(0.96);
+}
+
+.chrome-button:disabled,
+.tool-button:disabled,
+.secondary-button:disabled,
+.danger-button:disabled {
+  color: var(--disabled);
+}
+
+.secondary-button:disabled,
+.danger-button:disabled {
+  border-color: var(--border);
+}
+
+button:disabled::before {
+  opacity: 0 !important;
+}
+
+.sidebar-nav-button,
+.thumbnail-card,
+.bookmark-toggle,
+.search-result,
+.secondary-button,
+.danger-button {
+  --state-layer-inset: 1px;
+}
+
+[data-theme="high-contrast"] .sidebar-nav-button,
+[data-theme="high-contrast"] .thumbnail-card,
+[data-theme="high-contrast"] .bookmark-toggle,
+[data-theme="high-contrast"] .search-result,
+[data-theme="high-contrast"] .secondary-button,
+[data-theme="high-contrast"] .danger-button {
+  --state-layer-inset: 2px;
+}
+
+.chrome-button {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--subtle-text);
+  transition: transform var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
+
+.chrome-button:hover {
+  color: var(--text);
+}
+
+.chrome-button .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* The current-view nav control reads as a quiet white chip with a hairline
+   instead of an unthemed gray state-layer blob. The fixed 32 px chrome-button
+   box is border-box sized, so the hairline never shifts geometry. */
+.nav-button[aria-current] {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+[data-theme="high-contrast"] .nav-button[aria-current] {
+  border-width: 2px;
+}
+
+.tab-strip-region {
+  min-width: 0;
+  height: 44px;
+  margin-inline: 8px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.tab-strip {
+  min-width: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tab-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-strip.has-overflow-end:not(.has-overflow-start) {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 20px), transparent 100%);
+}
+
+.tab-strip.has-overflow-start:not(.has-overflow-end) {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 20px, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 20px, #000 100%);
+}
+
+.tab-strip.has-overflow-start.has-overflow-end {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 20px, #000 calc(100% - 20px), transparent 100%);
+}
+
+.document-tab {
+  width: 178px;
+  height: 32px;
+  flex: 0 0 auto;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border: 1px solid transparent;
+  border-radius: var(--radius-tab);
+  color: var(--subtle-text);
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+/* The 1 px separator centers in the strip's 4 px gap: the gap spans
+   -4 px..0 relative to the following tab, so the hairline starts at -2.5 px. */
+.document-tab + .document-tab::before {
+  content: "";
+  position: absolute;
+  left: -2.5px;
+  top: 9px;
+  bottom: 9px;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.62;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.document-tab:hover::before,
+.document-tab.is-active::before,
+.document-tab:hover + .document-tab::before,
+.document-tab.is-active + .document-tab::before {
+  opacity: 0;
+}
+
+.document-tab-wide {
+  width: 196px;
+}
+
+.document-tab:hover {
+  border-color: var(--border);
+  background: var(--control-hover);
+  color: var(--text);
+}
+
+.document-tab:active {
+  background: var(--control-pressed);
+}
+
+/* The active tab reads as a white browser-like surface: token-driven fill and
+   a quiet hairline border rather than a mismatched gray slab. Real browser
+   tabs carry no drop shadow, and the strip's overflow clipping would cut one
+   harshly, so separation comes from fill, border, and the accent icon. */
+.document-tab.is-active {
+  z-index: 2;
+  border-color: var(--border);
+  background: var(--tab-active);
+  color: var(--text);
+}
+
+[data-theme="high-contrast"] .document-tab.is-active {
+  border-width: 2px;
+}
+
+[data-theme="high-contrast"] .document-tab + .document-tab::before {
+  display: none;
+}
+
+[data-theme="high-contrast"] .tab-strip.has-overflow-start,
+[data-theme="high-contrast"] .tab-strip.has-overflow-end {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.tab-select {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 30px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: inherit;
+  text-align: left;
+}
+
+.tab-select:focus-visible {
+  outline-offset: -3px;
+}
+
+.tab-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--subtle-text);
+}
+
+.document-tab.is-active .tab-icon {
+  color: var(--accent);
+}
+
+.tab-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.tab-close {
+  width: 24px;
+  height: 24px;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  color: var(--subtle-text);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--duration-fast) var(--ease-standard), visibility var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+
+.tab-close .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.document-tab:hover .tab-close,
+.document-tab:focus-within .tab-close,
+.document-tab.is-active .tab-close {
+  opacity: 1;
+  visibility: visible;
+}
+
+.document-tab.is-active:not(:hover):not(:focus-within) .tab-close {
+  opacity: 0.68;
+}
+
+.tab-close:hover {
+  color: var(--text);
+}
+
+.new-tab-button {
+  flex: 0 0 auto;
+  align-self: center;
+  margin-left: 4px;
+}
+
+.caption-cluster {
+  height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.more-button {
+  margin-right: 8px;
+}
+
+.caption-button {
+  width: 46px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--subtle-text);
+  transition: color var(--duration-fast) var(--ease-standard);
+}
+
+.caption-button:focus-visible {
+  outline-offset: -3px;
+}
+
+.caption-button .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.caption-button:hover {
+  color: var(--text);
+}
+
+.caption-close {
+  border-top-right-radius: calc(var(--radius-window) - 2px);
+}
+
+.caption-close:hover {
+  color: var(--caption-close-foreground);
+}
+
+.caption-close::before {
+  background: var(--caption-close);
+}
+
+.caption-close:active::before {
+  background: var(--caption-close-pressed);
+}
+
+/* The toolbar row is part of the chrome band, not a separate slab: it stays
+   transparent so the band reads as one coherent surface, and the Home section
+   below is delineated by the chrome-band hairline instead of a fill mismatch. */
+.home-toolbar {
+  min-height: 42px;
+  padding: 0 12px 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: transparent;
+}
+
+.app-window[data-view="editor"] .chrome-band {
+  border-bottom-color: transparent;
+}
+
+.app-window[data-view="editor"] .home-toolbar {
+  display: none;
+}
+
+/* Fluent-style input shell: quiet white fill, hairline border with a slightly
+   stronger bottom edge at rest, and an accent border/underline while focused.
+   The inner input never draws its own heavy black focus rectangle. */
+.library-search {
+  width: 232px;
+  height: 32px;
+  margin-right: 6px;
+  padding-right: 8px;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-bottom-color: var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--input-fill);
+  color: var(--subtle-text);
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.library-search:hover {
+  border-color: var(--border-strong);
+}
+
+.library-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.library-search input:focus-visible {
+  outline: none;
+}
+
+.library-search .icon {
+  width: 14px;
+  height: 14px;
+  margin: 0 4px 0 10px;
+}
+
+.library-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.library-search input::placeholder {
+  color: var(--subtle-text);
+  opacity: 0.78;
+}
+
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  display: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.toolbar-command {
+  width: auto;
+  min-width: 56px;
+  padding-inline: 8px;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.toolbar-icon-command {
+  min-width: 32px;
+  padding-inline: 0;
+}
+
+.content-area {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--workspace);
+}
+
+.view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--workspace);
+}
+
+/* The view sections are programmatic-focus landing zones, not interactive
+   controls: they carry tabindex="-1", so they can never be reached by Tab or
+   Shift+Tab, and focus only lands here when a view switch explicitly moves it
+   (mirroring the dialog-container focus pattern). A viewport-sized focus
+   rectangle around the whole region would read as a defect in the mock, while
+   the keyboard user's very next Tab lands on a real control with a visible
+   ring — so the outline is intentionally suppressed for every modality. This
+   is deliberately NOT the input-shell pattern: those inputs are tabbable
+   interactive controls whose shells must show focus; the views are not. */
+.view:focus {
+  outline: none;
+}
+
+.view[hidden],
+[hidden] {
+  display: none !important;
+}
+
+.home-scroll {
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.home-scroll::-webkit-scrollbar,
+.document-scroll::-webkit-scrollbar,
+.sidebar-content::-webkit-scrollbar,
+.search-results::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.home-scroll::-webkit-scrollbar-thumb,
+.document-scroll::-webkit-scrollbar-thumb,
+.sidebar-content::-webkit-scrollbar-thumb,
+.search-results::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+.home-scroll::-webkit-scrollbar-thumb:hover,
+.document-scroll::-webkit-scrollbar-thumb:hover,
+.sidebar-content::-webkit-scrollbar-thumb:hover,
+.search-results::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+.home-view {
+  --home-gutter: 24px;
+}
+
+.home-header {
+  margin: 28px var(--home-gutter) 10px;
+}
+
+.home-header h1 {
+  margin: 0;
+  color: var(--text);
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.home-header p {
+  margin: 6px 0 0;
+  color: var(--subtle-text);
+  font-size: 14px;
+}
+
+.tile-grid {
+  margin: 4px var(--home-gutter) 12px;
+  padding: 0 0 148px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 184px);
+  gap: 10px 14px;
+  align-items: start;
+}
+
+.tile {
+  width: 184px;
+  min-height: 218px;
+  padding: 10px 11px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: var(--text);
+  text-align: center;
+  box-shadow: none;
+  transition: transform var(--duration-base) var(--ease-emphasized), box-shadow var(--duration-base) var(--ease-emphasized), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+.tile:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+  background: linear-gradient(var(--control-hover), var(--control-hover)), var(--card);
+  box-shadow: var(--shadow-z4);
+}
+
+.tile:active {
+  transform: translateY(0) scale(0.985);
+  background: linear-gradient(var(--control-pressed), var(--control-pressed)), var(--card);
+  transition-duration: var(--duration-fast);
+}
+
+.tile.is-selected {
+  border-color: var(--accent);
+  background: var(--selection);
+  color: var(--selection-text);
+}
+
+[data-theme="high-contrast"] .tile {
+  border-width: 2px;
+}
+
+[data-theme="high-contrast"] .add-tile {
+  border-color: var(--accent);
+}
+
+.tile-art {
+  width: 112px;
+  height: 136px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.tile-title {
+  max-width: 100%;
+  margin-top: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tile-meta {
+  max-width: 100%;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--subtle-text);
+  font-size: 12px;
+}
+
+.tile.is-selected .tile-meta {
+  color: inherit;
+  opacity: 0.82;
+}
+
+.add-tile {
+  border-style: dashed;
+  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 58%, transparent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.add-art {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--accent);
+}
+
+.add-plus {
+  width: 36px;
+  height: 36px;
+  stroke-width: 2.4;
+}
+
+.folder-vector,
+.file-vector {
+  display: block;
+  overflow: visible;
+}
+
+.folder-vector {
+  width: 102px;
+  height: 102px;
+}
+
+.file-vector {
+  width: 94px;
+  height: 125px;
+}
+
+.folder-tab {
+  fill: #fbbf24;
+}
+
+.folder-body {
+  fill: #f59e0b;
+}
+
+.folder-seam {
+  fill: none;
+  stroke: #fde68a;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.folder-blue .folder-tab {
+  fill: #80bfff;
+}
+
+.folder-blue .folder-body {
+  fill: #4c9be8;
+}
+
+.folder-blue .folder-seam {
+  stroke: #c0ddff;
+}
+
+.sheet-outline {
+  fill: var(--document-page);
+  stroke: var(--document-border);
+  stroke-width: 1.1;
+}
+
+.sheet-fold {
+  fill: #eef1f4;
+  stroke: var(--document-border);
+  stroke-width: 1;
+}
+
+.sheet-line {
+  fill: none;
+  stroke: #9aa3ad;
+  stroke-width: 3.8;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+
+.pdf-pill {
+  fill: var(--accent);
+}
+
+.pdf-pill-text {
+  fill: var(--accent-foreground);
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.selection-badge {
+  width: 24px;
+  height: 24px;
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 10px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-alt);
+  color: transparent;
+}
+
+.selection-badge .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.4;
+}
+
+.home-view.selection-mode .tile .selection-badge {
+  display: flex;
+}
+
+.tile.is-selected .selection-badge {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.home-empty {
+  margin: 48px auto 48px;
+  max-width: 380px;
+  padding: 0 24px 96px;
+  text-align: center;
+}
+
+.empty-icon-disc {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-alt);
+  color: var(--subtle-text);
+}
+
+.empty-icon-disc .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.home-empty h2 {
+  margin: 16px 0 0;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.home-empty p {
+  margin: 6px 0 0;
+  color: var(--subtle-text);
+  font-size: 13px;
+}
+
+.accent-button,
+.secondary-button,
+.danger-button {
+  min-height: 34px;
+  min-width: 88px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  transition: transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+}
+
+.accent-button {
+  margin-top: 20px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font-weight: 600;
+  transition: transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+
+.accent-button::before,
+.accent-button:active::before {
+  background: transparent;
+}
+
+.accent-button:hover {
+  background: var(--accent-hover);
+}
+
+.accent-button:active {
+  background: var(--accent-pressed);
+}
+
+/* Disabled accent actions must not keep the full accent fill: fall back to
+   the same muted-fill/disabled-foreground pairing other controls use. This
+   rule follows the hover/active rules so it wins at equal specificity. */
+.accent-button:disabled,
+.accent-button:disabled:hover,
+.accent-button:disabled:active {
+  background: var(--control-strong);
+  color: var(--disabled);
+}
+
+.secondary-button,
+.danger-button {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.danger-button {
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.selection-bar {
+  position: absolute;
+  z-index: 18;
+  left: 24px;
+  right: 24px;
+  bottom: 24px;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  max-height: calc(100% - 48px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--overlay-translucent);
+  box-shadow: var(--shadow-z8);
+  backdrop-filter: blur(16px) saturate(1.1);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+  animation: rise-in var(--duration-base) var(--ease-emphasized);
+}
+
+[data-theme="high-contrast"] .selection-bar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.selection-copy strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.selection-copy span {
+  display: block;
+  margin-top: 4px;
+  color: var(--subtle-text);
+  font-size: 12px;
+}
+
+.selection-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.drag-overlay-example {
+  position: absolute;
+  inset: 24px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-card);
+  background: var(--selection);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 650;
+  opacity: 0.88;
+  pointer-events: none;
+}
+
+.drag-overlay-example .icon {
+  width: 36px;
+  height: 36px;
+}
+
+/* The expanded rail may shrink below its 184 px maximum only to protect the
+   document column. The 200 px reserve is 12 px rail gap + 32 px page margins
+   + a 156 px minimum usable page width, so while the reserve clamps the rail
+   the document column holds at ~188 px (page ~156 px) and the rail absorbs
+   all further narrow-layout shrinkage. */
+.editor-view {
+  --sidebar-width: min(184px, calc(100% - 200px));
+  background: var(--workspace);
+}
+
+.document-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding-left: 50px;
+  background: var(--workspace);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+  transition: padding-left var(--duration-slow) var(--ease-emphasized);
+}
+
+/* The docked rail always reserves space: 38 px plus gap while collapsed, or
+   the clamped expanded width plus gap while open. */
+.editor-view:not(.sidebar-collapsed) .document-scroll {
+  padding-left: calc(var(--sidebar-width) + 12px);
+}
+
+.document-scroll:focus-visible {
+  outline-offset: -3px;
+}
+
+.pages-stack {
+  --page-width: min(680px, calc(100% - 32px));
+  width: var(--page-width);
+  margin: 78px auto 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 28px;
+}
+
+.pdf-page {
+  width: 100%;
+  aspect-ratio: 8.5 / 11;
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-paper);
+  background: var(--document-page);
+  color: var(--document-text);
+  box-shadow: var(--shadow-z4);
+}
+
+[data-theme="high-contrast"] .pdf-page {
+  border-width: 2px;
+  box-shadow: none;
+}
+
+.pdf-inner {
+  position: absolute;
+  inset: 0;
+  padding: 5.8% 7% 6.5%;
+  overflow: hidden;
+  background: var(--document-page);
+  color: var(--document-text);
+  font-family: Arial, "Segoe UI", sans-serif;
+  font-size: 12.5px;
+  font-size: clamp(6.5px, 1.9cqw, 12.5px);
+  line-height: 1.45;
+  user-select: none;
+}
+
+.pdf-doc-header {
+  display: flex;
+  justify-content: space-between;
+  color: var(--document-muted);
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.pdf-inner h2 {
+  margin: 5.4% 0 0;
+  color: #20242a;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2.15em;
+  line-height: 1.12;
+  font-weight: 500;
+  letter-spacing: -0.018em;
+}
+
+.pdf-subtitle {
+  margin: 1.6% 0 0;
+  color: var(--document-muted);
+  font-size: 0.95em;
+}
+
+.pdf-rule {
+  height: 1px;
+  margin: 4.2% 0 4.8%;
+  background: var(--document-line);
+}
+
+.pdf-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8%;
+}
+
+.pdf-copy-block {
+  position: relative;
+  min-width: 0;
+}
+
+.pdf-copy-block h3 {
+  margin: 0 0 3.2%;
+  font-size: 1.02em;
+  font-weight: 700;
+}
+
+.text-line {
+  display: block;
+  height: 0.48em;
+  margin: 0 0 2.7%;
+  border-radius: 999px;
+  background: #b6bdc6;
+  opacity: 0.42;
+}
+
+.text-line.spaced {
+  margin-top: 5%;
+}
+
+.w92 { width: 92%; }
+.w96 { width: 96%; }
+.w84 { width: 84%; }
+.w90 { width: 90%; }
+.w95 { width: 95%; }
+.w78 { width: 78%; }
+.w88 { width: 88%; }
+.w94 { width: 94%; }
+.w81 { width: 81%; }
+.w91 { width: 91%; }
+.w69 { width: 69%; }
+.w86 { width: 86%; }
+.w73 { width: 73%; }
+.w76 { width: 76%; }
+
+.pdf-highlight {
+  width: 68%;
+  height: 1.35em;
+  margin: 4% 0;
+  border-radius: 2px;
+  background: rgba(255, 215, 64, 0.54);
+  mix-blend-mode: multiply;
+}
+
+.pdf-highlight.two {
+  width: 54%;
+  margin-top: 5.5%;
+}
+
+.ink-stroke {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ink-stroke path {
+  fill: none;
+  stroke-width: 4.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ink-blue path {
+  stroke: rgba(0, 95, 184, 0.84);
+}
+
+.ink-red path {
+  stroke: rgba(194, 65, 75, 0.78);
+  stroke-width: 3.5;
+}
+
+.sticky-note-example {
+  position: absolute;
+  top: 32%;
+  right: 8.5%;
+  width: 23%;
+  min-height: 10%;
+  padding: 2.2% 2.4%;
+  border-radius: 2px;
+  background: #fff2a8;
+  box-shadow: 0 2px 7px rgba(70, 55, 0, 0.16);
+  color: #4e440e;
+  transform: rotate(-1.2deg);
+  font-size: 0.82em;
+}
+
+.sticky-note-example strong,
+.sticky-note-example span {
+  display: block;
+}
+
+.sticky-note-example span {
+  margin-top: 0.45em;
+}
+
+.pdf-table {
+  display: grid;
+  grid-template-columns: 1.1fr 0.85fr 1.5fr;
+  border: 1px solid var(--document-line);
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: 0.86em;
+}
+
+.pdf-table > div {
+  padding: 2.1% 2.7%;
+  border-right: 1px solid var(--document-line);
+  border-bottom: 1px solid var(--document-line);
+}
+
+.pdf-table > div:nth-child(3n) {
+  border-right: 0;
+}
+
+.pdf-table > div:nth-last-child(-n+3) {
+  border-bottom: 0;
+}
+
+.pdf-table .table-head {
+  background: #f0f2f4;
+  font-weight: 700;
+}
+
+.chart-card {
+  margin-top: 5.2%;
+  padding: 3.2% 3.6% 3%;
+  border: 1px solid var(--document-line);
+  border-radius: 5px;
+  background: #fafbfc;
+}
+
+.chart-title {
+  color: var(--document-muted);
+  font-size: 0.78em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chart-bars {
+  height: 4.5em;
+  margin-top: 3%;
+  display: flex;
+  align-items: end;
+  gap: 3.4%;
+}
+
+.chart-bars i {
+  --h: 50%;
+  width: 13%;
+  height: var(--h);
+  border-radius: 3px 3px 0 0;
+  background: #7aa7db;
+}
+
+.chart-bars i:nth-child(4) {
+  background: #005fb8;
+}
+
+.page-two-mark path {
+  stroke-width: 3.8;
+}
+
+.pdf-list {
+  margin: 3% 0 0;
+  padding-left: 5%;
+  font-size: 0.98em;
+}
+
+.pdf-list li {
+  margin-bottom: 2.4%;
+  padding-left: 1%;
+}
+
+.callout-card {
+  margin-top: 5.5%;
+  padding: 3.4% 4%;
+  border-left: 4px solid #005fb8;
+  border-radius: 3px;
+  background: #eef4ff;
+}
+
+.callout-card strong,
+.callout-card span {
+  display: block;
+}
+
+.callout-card span {
+  margin-top: 1%;
+  color: #4a5563;
+}
+
+.motion-table {
+  display: grid;
+  gap: 3.2%;
+  margin-top: 3.8%;
+}
+
+.motion-table div {
+  display: grid;
+  grid-template-columns: 19% 1fr;
+  align-items: center;
+  padding: 3.2% 3.6%;
+  border: 1px solid var(--document-line);
+  border-radius: 5px;
+  background: #fafbfc;
+}
+
+.motion-table strong {
+  color: #005fb8;
+  font-size: 1.08em;
+}
+
+.pdf-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2.7%;
+  color: var(--document-muted);
+  font-size: 0.72em;
+  text-align: center;
+}
+
+.floating-toolbar {
+  position: absolute;
+  z-index: 26;
+  top: 12px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  min-height: 48px;
+  padding: 3px 5px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--toolbar-translucent);
+  box-shadow: var(--shadow-z16);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
+  transform: translateX(-50%);
+  animation: toolbar-in var(--duration-base) var(--ease-emphasized);
+}
+
+[data-theme="high-contrast"] .floating-toolbar {
+  border-width: 2px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.toolbar-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.toolbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.toolbar-scroll.has-overflow-end:not(.has-overflow-start) {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 18px), transparent 100%);
+}
+
+.toolbar-scroll.has-overflow-start:not(.has-overflow-end) {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 100%);
+}
+
+.toolbar-scroll.has-overflow-start.has-overflow-end {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+}
+
+[data-theme="high-contrast"] .toolbar-scroll.has-overflow-start,
+[data-theme="high-contrast"] .toolbar-scroll.has-overflow-end {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.toolbar-group {
+  height: 42px;
+  display: flex;
+  align-items: center;
+  width: max-content;
+}
+
+.toolbar-left .toolbar-group {
+  margin-left: auto;
+}
+
+.toolbar-right .toolbar-group {
+  margin-right: auto;
+}
+
+.tool-button {
+  width: 36px;
+  height: 36px;
+  margin-inline: 1px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-tool);
+  color: var(--text);
+  transition: transform var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+
+.tool-button .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.tool-button.group-start,
+.ink-tray + .tool-button {
+  margin-left: 5px;
+}
+
+.tool-toggle.is-checked {
+  background: var(--selection);
+  color: var(--selection-text);
+}
+
+.tool-toggle.is-checked::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--accent);
+}
+
+.tool-icon-wrap {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.color-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.65);
+}
+
+.color-dot.black {
+  background: #111111;
+}
+
+.color-dot.yellow {
+  background: rgba(255, 255, 0, 0.72);
+}
+
+.ink-tray {
+  height: 38px;
+  margin: 0 4px 0 3px;
+  padding: 1px;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+}
+
+.ink-tray .tool-button {
+  margin-inline: 0;
+}
+
+.page-pill,
+.zoom-pill {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--control-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 42%, transparent);
+}
+
+[data-theme="high-contrast"] .page-pill,
+[data-theme="high-contrast"] .zoom-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  box-shadow: none;
+}
+
+.page-pill {
+  min-width: 138px;
+  padding-inline: 2px;
+  justify-content: center;
+}
+
+.page-pill .tool-button,
+.zoom-pill .tool-button {
+  width: 32px;
+  height: 32px;
+  margin-inline: 0;
+}
+
+.page-pill input {
+  width: 34px;
+  height: 32px;
+  border: 0;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  text-align: center;
+  border-radius: var(--radius-control);
+}
+
+.page-pill input:focus-visible {
+  outline-offset: -1px;
+}
+
+#pageCountLabel {
+  min-width: 34px;
+  margin-inline: 2px 4px;
+  color: var(--subtle-text);
+  font-size: 13px;
+}
+
+.zoom-pill {
+  margin-inline: 1px;
+  padding-inline: 1px;
+}
+
+.zoom-label {
+  width: 46px;
+  height: 34px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  font-size: 12px;
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.document-sidebar {
+  position: absolute;
+  z-index: 20;
+  top: 64px;
+  bottom: 0;
+  left: 0;
+  width: var(--sidebar-width);
+  overflow: hidden;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: none;
+  transition: width var(--duration-slow) var(--ease-emphasized);
+}
+
+[data-theme="high-contrast"] .document-sidebar {
+  border-right-width: 2px;
+  box-shadow: none;
+}
+
+.sidebar-header {
+  height: 42px;
+  margin: 0 10px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sidebar-header strong {
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.sidebar-header .tool-button {
+  width: 32px;
+  height: 32px;
+  margin: 0;
+}
+
+.panel-icon-open {
+  display: none;
+}
+
+.editor-view.sidebar-layout-instant .document-sidebar,
+.editor-view.sidebar-layout-instant .document-scroll {
+  transition: none;
+}
+
+.editor-view.sidebar-collapsed .document-sidebar {
+  width: 38px;
+}
+
+.editor-view.sidebar-collapsed .sidebar-header {
+  width: 100%;
+  height: 42px;
+  margin: 0;
+  justify-content: center;
+}
+
+.editor-view.sidebar-collapsed .sidebar-header strong,
+.editor-view.sidebar-collapsed .sidebar-collapsed-hidden {
+  display: none;
+}
+
+.editor-view.sidebar-collapsed .sidebar-header .tool-button {
+  width: 32px;
+}
+
+.editor-view.sidebar-collapsed .panel-icon-close {
+  display: none;
+}
+
+.editor-view.sidebar-collapsed .panel-icon-open {
+  display: block;
+}
+
+.sidebar-collapsed-hidden {
+  height: calc(100% - 42px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sidebar-nav {
+  height: 40px;
+  margin: 4px 10px 10px;
+  padding: 1px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-alt);
+}
+
+.sidebar-nav-button {
+  min-width: 0;
+  margin: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--subtle-text);
+  transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+}
+
+.sidebar-nav-button .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.sidebar-nav-button span {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transform: scaleX(0.6);
+  transition: opacity var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-standard);
+}
+
+.sidebar-nav-button.is-active {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.sidebar-nav-button.is-active span {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.sidebar-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 8px 10px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.sidebar-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 1px 1px 8px;
+}
+
+.thumbnail-card {
+  width: 100%;
+  min-height: 82px;
+  padding: 7px;
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-alt);
+  color: var(--subtle-text);
+  text-align: left;
+  transition: transform var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.thumbnail-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-z4);
+  color: var(--text);
+}
+
+.thumbnail-card.is-active {
+  border-color: var(--accent);
+  background: var(--selection);
+  color: var(--selection-text);
+}
+
+[data-theme="high-contrast"] .thumbnail-card.is-active {
+  border-width: 2px;
+}
+
+.thumb-paper {
+  width: 48px;
+  height: 62px;
+  padding: 9px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--document-border);
+  border-radius: 2px;
+  background: var(--document-page);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.thumb-paper i {
+  height: 3px;
+  border-radius: 999px;
+  background: #8f98a3;
+  opacity: 0.48;
+}
+
+.thumb-paper i:nth-child(2) {
+  width: 78%;
+}
+
+.thumb-paper i:nth-child(3) {
+  width: 58%;
+}
+
+.thumbnail-card > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.outline-row {
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  text-align: left;
+}
+
+.outline-row.indent {
+  padding-left: 22px;
+}
+
+.outline-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.outline-row small {
+  color: var(--subtle-text);
+  font-size: 11px;
+}
+
+.bookmark-toggle {
+  width: 100%;
+  min-height: 34px;
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--radius-control);
+  background: var(--selection);
+  color: var(--selection-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bookmark-toggle[aria-pressed="false"] {
+  background: transparent;
+  color: var(--text);
+}
+
+.bookmark-toggle .icon {
+  width: 15px;
+  height: 15px;
+}
+
+/* Soft Fluent flyout: clean translucent white surface, hairline border,
+   card rounding, dedicated flyout elevation, and a gentle scale/slide-in. */
+.search-panel {
+  position: absolute;
+  z-index: 25;
+  top: 70px;
+  right: 12px;
+  width: min(390px, calc(100% - 24px));
+  height: min(330px, calc(100% - 92px));
+  /* Positive floor: in a short window the panel must keep the input row, one
+     result row, and the status line usable instead of collapsing toward zero;
+     overflow beyond the window bottom clips gracefully instead. */
+  min-height: 140px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--overlay-translucent);
+  box-shadow: var(--shadow-flyout);
+  backdrop-filter: blur(16px) saturate(1.1);
+  -webkit-backdrop-filter: blur(16px) saturate(1.1);
+  transform-origin: top right;
+  animation: panel-in var(--duration-base) var(--ease-emphasized);
+}
+
+[data-theme="high-contrast"] .search-panel {
+  border-width: 2px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.app-window.toast-open .search-panel {
+  top: 118px;
+  height: min(322px, calc(100% - 140px));
+}
+
+.search-input-row {
+  height: 36px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Fluent-style input shell: quiet white fill and hairline border with a
+   slightly stronger bottom edge at rest. Focus is communicated by the shell
+   through the accent border/underline (focus-within covers every input
+   modality), so the inner input never draws the heavy black focus rectangle
+   that previously boxed the field. */
+.search-input-shell {
+  height: 36px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-bottom-color: var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--input-fill);
+  color: var(--subtle-text);
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.search-input-shell:hover {
+  border-color: var(--border-strong);
+}
+
+.search-input-shell:focus-within {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+[data-theme="high-contrast"] .library-search:focus-within,
+[data-theme="high-contrast"] .search-input-shell:focus-within {
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.search-input-shell input:focus-visible {
+  outline: none;
+}
+
+.search-input-shell .icon {
+  width: 15px;
+  height: 15px;
+  margin-inline: 10px 5px;
+}
+
+.search-input-shell input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0 8px 0 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.search-input-shell input::placeholder {
+  color: var(--subtle-text);
+  opacity: 0.78;
+}
+
+.search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.search-result {
+  width: 100%;
+  padding: 8px 9px;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 7px;
+  align-items: start;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  text-align: left;
+}
+
+.search-result strong {
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.search-result span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--subtle-text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result.is-active {
+  border-color: var(--accent);
+  background: var(--selection);
+  color: var(--selection-text);
+}
+
+.search-result.is-active span {
+  color: inherit;
+  opacity: 0.86;
+}
+
+.search-status {
+  margin: 6px 2px 0;
+  color: var(--subtle-text);
+  font-size: 11px;
+}
+
+.toast-example {
+  position: absolute;
+  z-index: 34;
+  top: 14px;
+  right: 16px;
+  width: min(360px, calc(100% - 32px));
+  padding: 10px 12px 10px 11px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-z8);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-6px);
+  transition: opacity var(--duration-base) var(--ease-standard), transform var(--duration-base) var(--ease-emphasized);
+}
+
+.app-window[data-view="editor"] .toast-example {
+  top: 70px;
+}
+
+.toast-example.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.toast-example .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--toast-icon);
+  stroke-width: 2.2;
+}
+
+.toast-example span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+[data-theme="high-contrast"] .toast-example {
+  border-width: 2px;
+  border-left-width: 4px;
+  box-shadow: none;
+}
+
+[data-theme="high-contrast"] .color-dot {
+  box-shadow: 0 0 0 1px var(--text);
+}
+
+[data-theme="high-contrast"] .color-dot.yellow {
+  background: #ffff00;
+}
+
+[data-theme="high-contrast"] .shortcut,
+[data-theme="high-contrast"] .tile.is-selected .tile-meta,
+[data-theme="high-contrast"] .search-result.is-active span,
+[data-theme="high-contrast"] .library-search input::placeholder,
+[data-theme="high-contrast"] .search-input-shell input::placeholder {
+  color: var(--disabled);
+  opacity: 1;
+}
+
+/* The persistent close affordance on the active tab is an enabled control, so
+   it must not wear the disabled gray: it keeps the normal control text color
+   at full opacity instead of the alpha-dimmed treatment other themes use
+   (alpha-blended white on black would read as the same mid-gray). */
+[data-theme="high-contrast"] .document-tab.is-active:not(:hover):not(:focus-within) .tab-close {
+  color: var(--subtle-text);
+  opacity: 1;
+}
+
+[data-theme="high-contrast"] .thumb-paper,
+[data-theme="high-contrast"] .sticky-note-example,
+[data-theme="high-contrast"] .tile,
+[data-theme="high-contrast"] .thumbnail-card {
+  box-shadow: none;
+}
+
+/* The ink tray carries no border in the normal themes — its quiet fill is
+   enough separation there — but #111 on #000 is no separation at all, so the
+   simulated theme gives it a real hairline. The 1 px padding moves into the
+   border so the fixed 38 px box keeps exactly 36 px of inner height for the
+   tool buttons. */
+[data-theme="high-contrast"] .ink-tray {
+  padding: 0;
+  border: 1px solid var(--border);
+}
+
+/* The checked-toggle underline bar sits on the yellow selection fill in this
+   theme; the cyan accent bar on yellow is near-invisible, so the bar uses the
+   selection foreground (black-on-yellow) instead. */
+[data-theme="high-contrast"] .tool-toggle.is-checked::after {
+  background: var(--selection-text);
+}
+
+/* Simulated high contrast: the alpha state-layer hover is nearly invisible
+   on black (#242424 over #000000 is color-only feedback), so hover on the
+   state-layer-only controls also gains a clearly stronger fill plus an inset
+   hairline. The hairline is a box-shadow, so geometry never shifts, and the
+   higher :hover specificity still wins over the rest-state shadow flattening
+   above for thumbnail cards. Normal themes are untouched. */
+[data-theme="high-contrast"] .sidebar-nav-button:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .thumbnail-card:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .outline-row:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .bookmark-toggle:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .search-result:hover:not(:disabled)::before {
+  background: var(--control-strong);
+}
+
+[data-theme="high-contrast"] .sidebar-nav-button:hover:not(:disabled),
+[data-theme="high-contrast"] .thumbnail-card:hover:not(:disabled),
+[data-theme="high-contrast"] .outline-row:hover:not(:disabled),
+[data-theme="high-contrast"] .bookmark-toggle:hover:not(:disabled),
+[data-theme="high-contrast"] .search-result:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* The same remediation extends to the remaining controls whose hover was
+   still color-only: chrome/tool/caption/tab-close/zoom buttons plus the
+   qa/secondary/danger buttons. The caption close keeps its red fill, so it is
+   excluded from the fill bump but still receives the hairline. Disabled
+   controls never show hover feedback, and the qa button paints its hover on
+   itself rather than a state layer, so its fill bump targets the control. */
+[data-theme="high-contrast"] .chrome-button:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .tool-button:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .caption-button:not(.caption-close):hover:not(:disabled)::before,
+[data-theme="high-contrast"] .tab-close:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .zoom-label:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .secondary-button:hover:not(:disabled)::before,
+[data-theme="high-contrast"] .danger-button:hover:not(:disabled)::before {
+  background: var(--control-strong);
+}
+
+[data-theme="high-contrast"] .qa-button:hover:not(:disabled) {
+  background: var(--control-strong);
+}
+
+[data-theme="high-contrast"] .chrome-button:hover:not(:disabled),
+[data-theme="high-contrast"] .tool-button:hover:not(:disabled),
+[data-theme="high-contrast"] .caption-button:hover:not(:disabled),
+[data-theme="high-contrast"] .tab-close:hover:not(:disabled),
+[data-theme="high-contrast"] .zoom-label:hover:not(:disabled),
+[data-theme="high-contrast"] .qa-button:hover:not(:disabled),
+[data-theme="high-contrast"] .secondary-button:hover:not(:disabled),
+[data-theme="high-contrast"] .danger-button:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.prototype-note {
+  width: min(1440px, 100%);
+  margin: 0;
+  color: var(--subtle-text);
+  font-size: 11px;
+  text-align: center;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toolbar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 980px) {
+  .document-tab {
+    width: 158px;
+  }
+
+  .document-tab-wide {
+    width: 176px;
+  }
+
+  .floating-toolbar {
+    max-width: calc(100% - 16px);
+  }
+}
+
+@media (max-width: 700px) {
+  .prototype-stage {
+    padding-inline: 8px;
+  }
+
+  .brand-name {
+    display: none;
+  }
+
+  .brand-icon {
+    margin-right: 5px;
+  }
+
+  .home-view {
+    --home-gutter: 20px;
+  }
+
+  .selection-bar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .selection-actions {
+    justify-content: flex-start;
+  }
+
+  .tile-grid {
+    padding-bottom: 216px;
+  }
+
+  .pages-stack {
+    margin-top: 72px;
+  }
+
+  .toast-example {
+    right: 10px;
+    width: min(340px, calc(100% - 66px));
+  }
+
+  .app-window[data-view="home"] .toast-example {
+    width: min(340px, calc(100% - 20px));
+  }
+}
+
+@media (max-width: 520px) {
+  .prototype-stage {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    padding: 6px 4px 12px;
+    gap: 7px;
+  }
+
+  .qa-bar {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .qa-identity span,
+  .shortcut {
+    display: none;
+  }
+
+  .qa-button {
+    min-height: 30px;
+    padding-inline: 7px;
+  }
+
+  /* The narrow window sizes itself through an explicit flex chain instead of
+     relying on cross-axis stretch alone: the fixed-height stage grows the
+     frame (column flex), and the frame — now column-direction itself — grows
+     the window, so the window height never depends on implicit stretching. */
+  .window-frame {
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .app-window {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    max-width: 100%;
+    border-radius: var(--radius-window);
+  }
+
+  .prototype-note {
+    display: none;
+  }
+
+  .nav-cluster .nav-button:first-child,
+  .nav-cluster .nav-button:nth-child(2) {
+    display: none;
+  }
+
+  .brand-cluster {
+    padding-left: 6px;
+  }
+
+  .caption-button {
+    width: 36px;
+  }
+
+  .more-button {
+    margin-right: 3px;
+  }
+
+  .tab-strip-region {
+    margin-inline: 3px;
+  }
+
+  .document-tab,
+  .document-tab-wide {
+    width: 142px;
+  }
+
+  .home-toolbar {
+    padding-inline: 8px;
+  }
+
+  .library-search {
+    width: auto;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .home-view {
+    --home-gutter: 16px;
+  }
+
+  .tile-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    padding-bottom: 216px;
+  }
+
+  .tile {
+    width: 100%;
+    max-width: 184px;
+    justify-self: center;
+  }
+
+  .floating-toolbar {
+    top: 8px;
+    max-width: calc(100% - 10px);
+    padding-inline: 3px;
+  }
+
+  .tool-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .page-pill {
+    min-width: 128px;
+  }
+
+  .document-sidebar {
+    top: 56px;
+    left: 0;
+    bottom: 0;
+  }
+
+  .search-panel {
+    top: 70px;
+    right: 8px;
+    width: calc(100% - 16px);
+    height: min(310px, calc(100% - 86px));
+  }
+
+  /* The wide toast-open metrics carry 0-3-0 specificity and would otherwise
+     override the narrow panel geometry above, so the narrow layout
+     re-declares the toast-open state itself (equal specificity, later in
+     source order). The editor toast sits at top 70 and is ~44 px tall even
+     with simulated-HC border thickening, so 120 px clears it with a small
+     gap and the height keeps a 14 px bottom margin. */
+  .app-window.toast-open .search-panel {
+    top: 120px;
+    height: min(310px, calc(100% - 134px));
+  }
+
+  .pages-stack {
+    margin-top: 66px;
+    gap: 20px;
+  }
+
+  .selection-bar {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    padding: 13px;
+  }
+
+  .secondary-button,
+  .danger-button {
+    min-width: 78px;
+  }
+
+  .toast-example {
+    right: 8px;
+    width: calc(100% - 64px);
+    padding-inline: 11px;
+  }
+
+  .app-window[data-view="home"] .toast-example {
+    width: calc(100% - 16px);
+  }
+}
+
+@media (max-width: 390px) {
+  .caption-button {
+    width: 34px;
+  }
+
+  .new-tab-button {
+    width: 30px;
+  }
+
+  .document-tab,
+  .document-tab-wide {
+    width: 132px;
+  }
+
+  .tab-title {
+    font-size: 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  body,
+  .app-window,
+  .chrome-band,
+  .qa-bar,
+  .tile,
+  .document-sidebar,
+  .search-panel,
+  .selection-bar,
+  .toast-example,
+  .floating-toolbar,
+  .library-search,
+  .search-input-shell,
+  .page-pill,
+  .zoom-pill,
+  .ink-tray,
+  .pdf-page,
+  .pdf-inner {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .chrome-band::before {
+    content: none;
+  }
+
+  button {
+    color: ButtonText;
+  }
+
+  /* Text fields use the field foreground, not the button foreground. */
+  input {
+    color: FieldText;
+  }
+
+  /* Disabled controls read as GrayText explicitly rather than relying on
+     inconsistent force-overridden button colors, and the borderless accent
+     action gains a GrayText edge so the disabled primary action cannot be
+     mistaken for the enabled one. */
+  button:disabled {
+    color: GrayText;
+  }
+
+  .accent-button:disabled {
+    border: 1px solid GrayText;
+  }
+
+  /* The page/zoom pills carry `border: 0` at rest and rely on an inset
+     box-shadow hairline, which forced colors strips — restore a real border
+     or the pills lose their boundary entirely. */
+  .page-pill,
+  .zoom-pill {
+    border: 1px solid CanvasText;
+  }
+
+  /* The ink tray has no border in any theme — only a quiet fill that forced
+     colors erases — so it receives the same kind of real border. The 1 px
+     padding moves into the border to keep exactly 36 px of inner height for
+     the tool buttons inside the fixed 38 px box. */
+  .ink-tray {
+    padding: 0;
+    border: 1px solid CanvasText;
+  }
+
+  :focus-visible {
+    outline-color: Highlight;
+  }
+
+  /* Shell inputs suppress the author focus rectangle because the shell owns
+     the focus visual, but forced colors strips the shell's accent underline
+     (box-shadow) and accent border — restore an explicit system-color
+     indication for both the shell and the input inside it. */
+  .library-search:focus-within,
+  .search-input-shell:focus-within {
+    border-color: Highlight;
+  }
+
+  .library-search input:focus-visible,
+  .search-input-shell input:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* The wide-tab entry is redundant today — every document-tab-wide element
+     is also a document-tab — and stays explicit so the active state survives
+     class refactoring, same as the hover coverage below. */
+  .document-tab.is-active,
+  .document-tab-wide.is-active,
+  .sidebar-nav-button.is-active,
+  .nav-button[aria-current],
+  .tool-toggle.is-checked,
+  .tile.is-selected,
+  .thumbnail-card.is-active,
+  .search-result.is-active,
+  .qa-button.is-active {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  /* The badge stays a neutral chip with a Highlight edge so the white check
+     keeps contrast against the tile's Highlight fill. */
+  .tile.is-selected .selection-badge {
+    background: Canvas;
+    color: CanvasText;
+    border-color: Highlight;
+  }
+
+  /* On unselected tiles the badge check is painted as nothing: the badge
+     carries color:transparent and the stroke follows currentColor. Forced
+     colors overrides author colors, so without intervention the check
+     repaints in a visible system color and EVERY tile reads as selected.
+     forced-color-adjust:none is the legitimate painted-nothing preservation
+     here — the badge chip itself still renders in system colors; only the
+     invisible glyph keeps its author-intended transparency. The property is
+     inherited, so the opt-out reaches the shadow-tree stroke as well. */
+  .tile:not(.is-selected) .selection-badge .icon {
+    forced-color-adjust: none;
+    color: transparent;
+  }
+
+  /* The PDF pill is a meaningful document-type label inside the file
+     artwork, not UI chrome: forcing collapses the pill fill and the label
+     fill toward the same system color and erases the "PDF" text. Opt the
+     pair out so the accent pill keeps its contrasting label. */
+  .pdf-pill,
+  .pdf-pill-text {
+    forced-color-adjust: none;
+  }
+
+  /* State-layer hover feedback disappears in forced colors: the ::before
+     layers are forced to Canvas, and box-shadow is forced to none in forced
+     colors mode, so an inset box-shadow hairline cannot work here — the
+     hairline must be a real outline. The negative offset draws it inside the
+     border box: geometry never shifts and nothing clips at the flush window
+     edges. Keyboard focus keeps the stronger focus ring because the hairline
+     never applies to :focus-visible, and disabled controls never show hover
+     feedback. Tiles are excluded deliberately: their hover lift transform
+     survives forced colors, so they already keep non-color feedback. The
+     nav/new-tab/tool-toggle/wide-tab entries duplicate coverage their sibling
+     classes already provide today (every nav/new-tab button is a chrome
+     button, every tool toggle a tool button, every wide tab a document tab);
+     they are listed explicitly so the feedback survives class refactoring. */
+  .chrome-button:hover:not(:focus-visible):not(:disabled),
+  .tool-button:hover:not(:focus-visible):not(:disabled),
+  .caption-button:hover:not(:focus-visible):not(:disabled),
+  .tab-close:hover:not(:focus-visible):not(:disabled),
+  .zoom-label:hover:not(:focus-visible):not(:disabled),
+  .sidebar-nav-button:hover:not(:focus-visible):not(:disabled),
+  .thumbnail-card:hover:not(:focus-visible):not(:disabled),
+  .outline-row:hover:not(:focus-visible):not(:disabled),
+  .bookmark-toggle:hover:not(:focus-visible):not(:disabled),
+  .search-result:hover:not(:focus-visible):not(:disabled),
+  .secondary-button:hover:not(:focus-visible):not(:disabled),
+  .danger-button:hover:not(:focus-visible):not(:disabled),
+  .accent-button:hover:not(:focus-visible):not(:disabled),
+  .qa-button:hover:not(:focus-visible):not(:disabled),
+  .nav-button:hover:not(:focus-visible):not(:disabled),
+  .new-tab-button:hover:not(:focus-visible):not(:disabled),
+  .tool-toggle:hover:not(:focus-visible):not(:disabled),
+  .document-tab:hover:not(:focus-visible),
+  .document-tab-wide:hover:not(:focus-visible) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+
+  .tab-strip.has-overflow-start,
+  .tab-strip.has-overflow-end,
+  .toolbar-scroll.has-overflow-start,
+  .toolbar-scroll.has-overflow-end {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+[data-motion="reduced"] {
+  scroll-behavior: auto;
+}
+
+[data-motion="reduced"] *,
+[data-motion="reduced"] *::before,
+[data-motion="reduced"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}

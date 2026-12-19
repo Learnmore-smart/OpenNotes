@@ -663,11 +663,32 @@ public sealed class CoreStrokeGeometryTests
             Assert.That(smoothed, Has.Count.EqualTo(3));
             Assert.That(smoothed[1].X, Is.EqualTo(10).Within(1e-9));
             Assert.That(smoothed[1].Y, Is.EqualTo(10.0 / 3).Within(1e-9),
-                "The centre point averages its ±1 neighbours (window clamped at ends).");
+                "The centre point averages its ±1 neighbours.");
             Assert.That(smoothed[1].Pressure, Is.EqualTo(0.6f),
                 "Pressure always comes from the original centre point.");
             Assert.That(StrokeGeometry.SmoothPoints(Spine((0, 0), (10, 10)), level: 1), Is.Null);
             Assert.That(StrokeGeometry.SmoothPoints(spine, level: 0), Is.Null);
+        });
+    }
+
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    public void SmoothPoints_KeepsBothEndsOfAShortStroke(int level)
+    {
+        var spine = new[]
+        {
+            new InkPointData(0, 0, 0.25f),
+            new InkPointData(3, 1, 0.75f),
+            new InkPointData(12, 4, 0.5f),
+        };
+
+        var smoothed = StrokeGeometry.SmoothPoints(spine, level);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(smoothed[0], Is.EqualTo(spine[0]));
+            Assert.That(smoothed[^1], Is.EqualTo(spine[^1]));
         });
     }
 

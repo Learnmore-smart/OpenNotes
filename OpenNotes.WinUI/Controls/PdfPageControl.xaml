@@ -21,19 +21,20 @@
 
     <Grid x:Name="RootGrid">
         <!-- Shadow casting Border (separate from content; ThemeShadow replaces
-             the WPF DropShadowEffect). T13-A: ThemeRadiusControl rounds the
-             caster — at page scale 8 DIP reads as the subtle paper edge. -->
+             the WPF DropShadowEffect). V7: ThemeRadiusPaper rounds the
+             caster — the small paper radius separates the page from the desk
+             without turning the document into chrome. -->
         <Border Background="White" Translation="0,0,8"
-                CornerRadius="{ThemeResource ThemeRadiusControl}">
+                CornerRadius="{ThemeResource ThemeRadiusPaper}">
             <Border.Shadow>
                 <ThemeShadow/>
             </Border.Shadow>
         </Border>
 
-        <!-- T13-A: the content Border carries the matching radius so the page
-             image + every overlay layer clip to the same rounded corners as
-             the shadow caster (WinUI Border clips its child to CornerRadius). -->
-        <Border x:Name="PageCardClip" CornerRadius="{ThemeResource ThemeRadiusControl}">
+        <!-- V7: the content Border carries the same paper radius so the page
+             image + every overlay layer clip to the same corners as the
+             shadow caster (WinUI Border clips its child to CornerRadius). -->
+        <Border x:Name="PageCardClip" CornerRadius="{ThemeResource ThemeRadiusPaper}">
         <Grid x:Name="PageGrid" Background="White">
             <!-- PDF Background -->
             <Image x:Name="PdfImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Top"/>
@@ -92,5 +93,15 @@
                     Background="Transparent" IsHitTestVisible="False"/>
         </Grid>
         </Border>
+
+        <!-- V7 neutral paper hairline. This is an overlay sibling rather than
+             a thickness on PageCardClip so the 1-DIP stroke never insets or
+             rescales PdfImage/ink/annotation coordinates; the brush token is
+             deliberately neutral and never tints the paper bitmap. -->
+        <Border x:Name="PagePaperHairline"
+                BorderBrush="{ThemeResource ThemePaperBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{ThemeResource ThemeRadiusPaper}"
+                IsHitTestVisible="False"/>
     </Grid>
 </UserControl>

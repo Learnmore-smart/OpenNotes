@@ -206,6 +206,9 @@ public sealed partial class InkSurface : Canvas
     /// <summary>Host-gated input (modal dialogs, inactive document).</summary>
     public bool InputEnabled { get; set; } = true;
 
+    internal UIElement PenManipulationHost { get; set; }
+    internal bool IsCollectingInk => _isDrawing;
+
     /// <summary>Hidden-ink mask colour (the opaque mask the tool draws).</summary>
     public Color HiddenInkColor { get; set; } = Color.FromArgb(255, 199, 205, 212);
 
@@ -243,6 +246,7 @@ public sealed partial class InkSurface : Canvas
 
     private Caelum.Services.PenService _penService;
     private uint? _activePointerId;
+    private ManipulationModes? _priorPenManipulationMode;
     private bool _isDrawing;
     private bool _isErasing;
     private PointD? _lastErasePoint;
@@ -494,6 +498,20 @@ public sealed partial class InkSurface : Canvas
         if (!InputEnabled)
             return;
 
+        var point = e.GetCurrentPoint(this);
+        var device = point.PointerDeviceType;
+        var props = point.Properties;
+
+        bool isPen = device == PointerDeviceType.Pen;
+        bool isMouse = device == PointerDeviceType.Mouse;
+
+        // Only the primary mouse button begins ink — even while another
+        // gesture is active. Right/middle presses must remain unhandled so
+        // page/context-menu routing can own them; pen barrel buttons are
+        // still ink input.
+        if (isMouse && !props.IsLeftButtonPressed)
+            return;
+
         if (_activePointerId.HasValue)
         {
             // A second pointer (palm touch, second pen, another mouse) during
@@ -504,12 +522,6 @@ public sealed partial class InkSurface : Canvas
             return;
         }
 
-        var point = e.GetCurrentPoint(this);
-        var device = point.PointerDeviceType;
-        var props = point.Properties;
-
-        bool isPen = device == PointerDeviceType.Pen;
-        bool isMouse = device == PointerDeviceType.Mouse;
         if (!isPen && !isMouse)
             return; // touch (and anything else) is never ink input in Phase A
 
@@ -566,6 +578,13 @@ public sealed partial class InkSurface : Canvas
             return;
         }
         _activePointerId = e.Pointer.PointerId;
+        if (isPen && PenManipulationHost is { } host)
+        {
+            // The ScrollViewer can otherwise claim the pen as a pan even
+            // after the ink surface has captured it.
+            _priorPenManipulationMode = host.ManipulationMode;
+            host.ManipulationMode &= ~ManipulationModes.System;
+        }
 
         if (wantsErase)
         {
@@ -830,12 +849,21 @@ public sealed partial class InkSurface : Canvas
 
     private void ReleaseActivePointer()
     {
+        bool hadPointer = _activePointerId.HasValue;
         _activePointerId = null;
         _isDrawing = false;
         _isErasing = false;
         _isShapeDragging = false;
         _isLaserDrawing = false;
         _lastLaserPoint = null;
+        if (hadPointer)
+            ReleasePointerCaptures();
+        if (_priorPenManipulationMode is { } mode)
+        {
+            _priorPenManipulationMode = null;
+            if (PenManipulationHost is { } host)
+                host.ManipulationMode = mode;
+        }
     }
 
     /// <summary>
