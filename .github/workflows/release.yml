@@ -20,15 +20,18 @@ permissions:
 
 jobs:
   # ── WPF channel (v5.x and earlier) ─────────────────────────────────────
-  # Skips v6.* tags — those are built by the release-winui job below.
+  # Skips v6.*/v7.* tags — those are built by the release-winui job below.
   release:
     if: >-
       ${{
         (github.event_name == 'workflow_dispatch'
           && !startsWith(inputs.version, '6.')
-          && !startsWith(inputs.version, 'v6.'))
+          && !startsWith(inputs.version, 'v6.')
+          && !startsWith(inputs.version, '7.')
+          && !startsWith(inputs.version, 'v7.'))
         || (github.event_name != 'workflow_dispatch'
-          && !startsWith(github.ref_name, 'v6.'))
+          && !startsWith(github.ref_name, 'v6.')
+          && !startsWith(github.ref_name, 'v7.'))
       }}
     runs-on: windows-latest
 
@@ -167,7 +170,7 @@ jobs:
           - Release tag: ``${{ steps.meta.outputs.tag }}``
           "@ >> $env:GITHUB_STEP_SUMMARY
 
-  # ── WinUI channel (v6.* tags / 6.x manual dispatch) ────────────────────
+  # ── WinUI channel (v6.*/v7.* tags / 6.x/7.x manual dispatch) ───────────
   # Builds OpenNotes.WinUI: unpackaged (WindowsPackageType=None), Windows App
   # SDK self-contained, x64 — a single folder publish that installer.iss and
   # the portable zip package verbatim. Asset names stay identical to the WPF
@@ -178,9 +181,10 @@ jobs:
     if: >-
       ${{
         (github.event_name == 'push'
-          && startsWith(github.ref_name, 'v6.'))
+          && (startsWith(github.ref_name, 'v6.') || startsWith(github.ref_name, 'v7.')))
         || (github.event_name == 'workflow_dispatch'
-          && (startsWith(inputs.version, '6.') || startsWith(inputs.version, 'v6.')))
+          && (startsWith(inputs.version, '6.') || startsWith(inputs.version, 'v6.')
+            || startsWith(inputs.version, '7.') || startsWith(inputs.version, 'v7.')))
       }}
     runs-on: windows-latest
 
