@@ -227,8 +227,8 @@ jobs:
             throw "Version '$version' must look like x.y.z or x.y.z.w."
           }
 
-          if (-not $version.StartsWith('6.')) {
-            throw "release-winui only handles v6.* tags; got '$version'."
+          if (-not ($version.StartsWith('6.') -or $version.StartsWith('7.'))) {
+            throw "release-winui only handles v6.*/v7.* tags; got '$version'."
           }
 
           $portableName = "OpenNotes-Portable-win-x64-$version.zip"
