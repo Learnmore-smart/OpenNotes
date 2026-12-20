@@ -36,6 +36,9 @@ Explore the interactive project page: [learnmore-smart.github.io/OpenNotes](http
 
 ## License
 
+This project is licensed under the [MIT + NO ANTHROPIC License (MITNA-1.0)](LICENSE) — MIT-style permissive terms for everyone except Anthropic, PBC, its owned/controlled entities, and Claude pipelines. See [LICENSE](LICENSE) for the full text.
+
+
 This project is intended for **Personal Use**. Contributions are welcome! Feel free to fork the repository, report issues, or submit pull requests to help improve the software with us.
 
 See the [LICENSE](LICENSE) file for the full MIT License details.
