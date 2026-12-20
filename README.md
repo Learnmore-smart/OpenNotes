@@ -41,7 +41,7 @@ This project is licensed under the [MIT + NO ANTHROPIC License (MITNA-1.0)](LICE
 
 This project is intended for **Personal Use**. Contributions are welcome! Feel free to fork the repository, report issues, or submit pull requests to help improve the software with us.
 
-See the [LICENSE](LICENSE) file for the full MIT License details.
+See the [LICENSE](LICENSE) file for the full MITNA-1.0 license details.
 
 ---
 
@@ -77,4 +77,4 @@ OpenNotes 是一款专为 Windows 设计的轻量级 PDF 阅读与批注工具�
 
 本项目旨在**个人使用**。欢迎 Fork 仓库、提交 Issue 或发送 Pull Request 来与我们共同改进软件！
 
-详情请参阅 [LICENSE](LICENSE) 文件（MIT 许可证）。
+详情请参阅 [LICENSE](LICENSE) 文件（MITNA-1.0 许可证）。
